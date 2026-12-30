@@ -23,6 +23,7 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Kelola Kategori')),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab_add_category',
         onPressed: () => _CategoryFormSheet.show(
           context,
           initialType: _selectedType,

@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../ui/core/widgets/app_scaffold.dart';
@@ -7,7 +8,12 @@ import '../ui/features/settings/views/categories_screen.dart';
 import '../ui/features/settings/views/settings_screen.dart';
 import '../ui/features/wallet/views/wallets_screen.dart';
 
+final GlobalKey<NavigatorState> _rootNavigatorKey = GlobalKey<NavigatorState>(
+  debugLabel: 'root',
+);
+
 final GoRouter appRouter = GoRouter(
+  navigatorKey: _rootNavigatorKey,
   initialLocation: '/home',
   routes: [
     StatefulShellRoute.indexedStack(
@@ -38,10 +44,12 @@ final GoRouter appRouter = GoRouter(
               builder: (context, state) => const SettingsScreen(),
               routes: [
                 GoRoute(
+                  parentNavigatorKey: _rootNavigatorKey,
                   path: 'wallets',
                   builder: (context, state) => const WalletsScreen(),
                 ),
                 GoRoute(
+                  parentNavigatorKey: _rootNavigatorKey,
                   path: 'categories',
                   builder: (context, state) => const CategoriesScreen(),
                 ),

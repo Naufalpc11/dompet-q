@@ -82,7 +82,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               controller: _searchController,
               onChanged: _onSearchChanged,
               decoration: InputDecoration(
-                hintText: 'Cari catatan, kategori, atau bank...',
+                hintText: 'Cari catatan, kategori, bank...',
                 prefixIcon: const Icon(Icons.search_rounded),
                 suffixIcon: filter.query.isNotEmpty
                     ? IconButton(
@@ -98,69 +98,116 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               ),
             ),
           ),
-          // Period Chips
-          SizedBox(
-            height: 38,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: HistoryPeriod.values.map((period) {
-                final selected = filter.period == period;
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    selected: selected,
-                    label: Text(period.label),
-                    onSelected: (_) => filterNotifier.setPeriod(period),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-          const SizedBox(height: 8),
-          // Type & Wallet Filter Row
-          SizedBox(
-            height: 38,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+          // Compact Filter Dropdown Row (Periode · Tipe · Dompet)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
               children: [
-                _buildTypeChip(
-                  label: 'Semua Tipe',
-                  selected: filter.type == null,
-                  onSelected: () => filterNotifier.setType(null),
+                Expanded(
+                  child: _FilterDropdown<HistoryPeriod>(
+                    value: filter.period,
+                    isActive: filter.period != HistoryPeriod.month,
+                    items: HistoryPeriod.values
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p,
+                            child: Text(
+                              p.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (val) {
+                      if (val != null) filterNotifier.setPeriod(val);
+                    },
+                  ),
                 ),
-                _buildTypeChip(
-                  label: 'Keluar',
-                  selected: filter.type == TransactionTypes.expense,
-                  onSelected: () =>
-                      filterNotifier.setType(TransactionTypes.expense),
-                ),
-                _buildTypeChip(
-                  label: 'Masuk',
-                  selected: filter.type == TransactionTypes.income,
-                  onSelected: () =>
-                      filterNotifier.setType(TransactionTypes.income),
-                ),
-                _buildTypeChip(
-                  label: 'Transfer',
-                  selected: filter.type == TransactionTypes.transfer,
-                  onSelected: () =>
-                      filterNotifier.setType(TransactionTypes.transfer),
-                ),
-                if (wallets.isNotEmpty) ...[
-                  const VerticalDivider(width: 16, indent: 8, endIndent: 8),
-                  for (final w in wallets)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        selected: filter.walletId == w.id,
-                        label: Text(w.name),
-                        onSelected: (val) =>
-                            filterNotifier.setWallet(val ? w.id : null),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _FilterDropdown<String>(
+                    value: filter.type ?? '__all__',
+                    isActive: filter.type != null,
+                    items: const [
+                      DropdownMenuItem(
+                        value: '__all__',
+                        child: Text(
+                          'Semua Tipe',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                ],
+                      DropdownMenuItem(
+                        value: TransactionTypes.expense,
+                        child: Text(
+                          'Keluar',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: TransactionTypes.income,
+                        child: Text(
+                          'Masuk',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      DropdownMenuItem(
+                        value: TransactionTypes.transfer,
+                        child: Text(
+                          'Transfer',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    onChanged: (val) {
+                      if (val == null || val == '__all__') {
+                        filterNotifier.setType(null);
+                      } else {
+                        filterNotifier.setType(val);
+                      }
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _FilterDropdown<String>(
+                    value: wallets.any((w) => w.id == filter.walletId)
+                        ? filter.walletId!
+                        : '__all__',
+                    isActive: filter.walletId != null,
+                    items: [
+                      const DropdownMenuItem(
+                        value: '__all__',
+                        child: Text(
+                          'Semua Bank',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      ...wallets.map(
+                        (w) => DropdownMenuItem(
+                          value: w.id,
+                          child: Text(
+                            w.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (val) {
+                      if (val == null || val == '__all__') {
+                        filterNotifier.setWallet(null);
+                      } else {
+                        filterNotifier.setWallet(val);
+                      }
+                    },
+                  ),
+                ),
               ],
             ),
           ),
@@ -354,18 +401,56 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       ),
     );
   }
+}
 
-  Widget _buildTypeChip({
-    required String label,
-    required bool selected,
-    required VoidCallback onSelected,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        selected: selected,
-        label: Text(label),
-        onSelected: (_) => onSelected(),
+class _FilterDropdown<T> extends StatelessWidget {
+  const _FilterDropdown({
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.isActive = false,
+  });
+
+  final T value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?> onChanged;
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        color: isActive
+            ? colorScheme.primaryContainer
+            : colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isActive ? colorScheme.primary : colorScheme.outlineVariant,
+        ),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<T>(
+          value: value,
+          isExpanded: true,
+          isDense: true,
+          borderRadius: BorderRadius.circular(14),
+          icon: Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 18,
+            color:
+                isActive ? colorScheme.primary : colorScheme.onSurfaceVariant,
+          ),
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+            color: isActive ? colorScheme.primary : colorScheme.onSurface,
+          ),
+          items: items,
+          onChanged: onChanged,
+        ),
       ),
     );
   }

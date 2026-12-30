@@ -50,6 +50,9 @@ void main() {
       await tester.tap(find.text('Riwayat'));
       await tester.pumpAndSettle();
       expect(find.text('Riwayat Transaksi'), findsOneWidget);
+      expect(find.text('Bulan Ini'), findsOneWidget);
+      expect(find.text('Semua Tipe'), findsOneWidget);
+      expect(find.text('Semua Bank'), findsOneWidget);
       expect(find.text('Tidak ada transaksi ditemukan'), findsOneWidget);
 
       // Navigate to Settings tab
@@ -58,6 +61,14 @@ void main() {
       expect(find.text('Kelola Dompet & Bank'), findsOneWidget);
       expect(find.text('Export Backup (.json)'), findsOneWidget);
       expect(find.text('Import / Restore Backup (.json)'), findsOneWidget);
+
+      // Sub-page WalletsScreen must hide the global '+ Catat' FAB (no overlap)
+      await tester.tap(find.text('Kelola Dompet & Bank'));
+      await tester.pumpAndSettle();
+      expect(find.text('Tambah Dompet'), findsOneWidget);
+      expect(find.text('Catat'), findsNothing);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
 
       // Open quick-input sheet from FAB
       await tester.tap(find.text('Catat'));

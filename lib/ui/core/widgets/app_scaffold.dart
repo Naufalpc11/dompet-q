@@ -25,6 +25,7 @@ class AppScaffold extends StatelessWidget {
     return Scaffold(
       body: navigationShell,
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab_main_add_tx',
         onPressed: () => TransactionSheet.show(context),
         icon: const Icon(Icons.add_rounded, size: 22),
         label: const Text(

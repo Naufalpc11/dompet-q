@@ -20,6 +20,7 @@ class WalletsScreen extends ConsumerWidget {
         title: const Text('Kelola Dompet & Bank'),
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab_add_wallet',
         onPressed: () => _WalletFormSheet.show(context),
         icon: const Icon(Icons.add_rounded),
         label: const Text(
@@ -118,6 +119,7 @@ class _WalletManageTile extends ConsumerWidget {
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
