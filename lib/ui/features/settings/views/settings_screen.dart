@@ -155,12 +155,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final prefs = ref.watch(appPreferencesProvider);
+    final dailyBudget = ref.watch(
+      appPreferencesProvider.select((p) => p.dailyBudget),
+    );
+    final themeMode = ref.watch(
+      appPreferencesProvider.select((p) => p.themeMode),
+    );
+    final hideBalance = ref.watch(
+      appPreferencesProvider.select((p) => p.hideBalance),
+    );
     final wallets = ref.watch(activeWalletsProvider).value ?? const [];
     final defaultIncomeWallet =
         wallets.where((w) => w.isDefaultIncome).firstOrNull;
 
-    final themeLabel = switch (prefs.themeMode) {
+    final themeLabel = switch (themeMode) {
       ThemeMode.light => 'Terang',
       ThemeMode.dark => 'Gelap',
       ThemeMode.system => 'Ikuti Sistem',
@@ -229,8 +237,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                       subtitle: Text(
-                        prefs.dailyBudget > 0
-                            ? CurrencyFormatter.format(prefs.dailyBudget)
+                        dailyBudget > 0
+                            ? CurrencyFormatter.format(dailyBudget)
                             : 'Nonaktif',
                       ),
                       trailing: const Icon(Icons.chevron_right_rounded),
@@ -255,7 +263,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       subtitle: Text(themeLabel),
                       trailing: const Icon(Icons.chevron_right_rounded),
-                      onTap: () => _showThemeDialog(prefs.themeMode),
+                      onTap: () => _showThemeDialog(themeMode),
                     ),
                     Divider(
                       height: 1,
@@ -274,7 +282,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       subtitle: const Text(
                         'Tutup angka saldo di beranda & riwayat',
                       ),
-                      value: prefs.hideBalance,
+                      value: hideBalance,
                       onChanged: (_) => ref
                           .read(appPreferencesProvider.notifier)
                           .toggleHideBalance(),

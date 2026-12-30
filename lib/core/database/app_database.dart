@@ -79,15 +79,23 @@ class AppDatabase extends _$AppDatabase {
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
-          // Helpful indexes for fast daily summary & history queries
+          // Tune SQLite for fast, low-overhead local mobile reads & writes.
+          await customStatement('PRAGMA journal_mode = WAL');
+          await customStatement('PRAGMA synchronous = NORMAL');
+          await customStatement('PRAGMA temp_store = MEMORY');
+          await customStatement('PRAGMA cache_size = -8000');
+          // Covering indexes for daily summary, history feed, and ledger math.
           await customStatement(
-            'CREATE INDEX IF NOT EXISTS idx_tx_occurred_at ON transactions (occurred_at DESC)',
+            'CREATE INDEX IF NOT EXISTS idx_tx_deleted_occurred '
+            'ON transactions (deleted_at, occurred_at DESC)',
           );
           await customStatement(
-            'CREATE INDEX IF NOT EXISTS idx_tx_wallet ON transactions (wallet_id, deleted_at)',
+            'CREATE INDEX IF NOT EXISTS idx_tx_deleted_type_wallet '
+            'ON transactions (deleted_at, type, wallet_id)',
           );
           await customStatement(
-            'CREATE INDEX IF NOT EXISTS idx_tx_to_wallet ON transactions (to_wallet_id, deleted_at)',
+            'CREATE INDEX IF NOT EXISTS idx_tx_to_wallet '
+            'ON transactions (to_wallet_id, deleted_at)',
           );
         },
       );

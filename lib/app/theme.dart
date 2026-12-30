@@ -5,7 +5,13 @@ import '../core/constants/app_constants.dart';
 class AppTheme {
   AppTheme._();
 
-  static ThemeData light() {
+  static final ThemeData lightTheme = _buildLight();
+  static final ThemeData darkTheme = _buildDark();
+
+  static ThemeData light() => lightTheme;
+  static ThemeData dark() => darkTheme;
+
+  static ThemeData _buildLight() {
     const colorScheme = ColorScheme.light(
       primary: AppPalette.primary,
       onPrimary: Colors.white,
@@ -29,7 +35,7 @@ class AppTheme {
     return _buildTheme(colorScheme, Brightness.light);
   }
 
-  static ThemeData dark() {
+  static ThemeData _buildDark() {
     const colorScheme = ColorScheme.dark(
       primary: Color(0xFF2DD4BF),
       onPrimary: Color(0xFF042F2E),

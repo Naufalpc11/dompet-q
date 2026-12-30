@@ -23,20 +23,27 @@ class WalletRepository {
       w.include_in_total,
       w.is_archived,
       w.created_at,
-      w.initial_balance + COALESCE(SUM(
-        CASE
-          WHEN t.deleted_at IS NOT NULL THEN 0
-          WHEN t.type = 'income' AND t.wallet_id = w.id THEN t.amount
-          WHEN t.type = 'expense' AND t.wallet_id = w.id THEN -t.amount
-          WHEN t.type = 'transfer' AND t.wallet_id = w.id THEN -t.amount
-          WHEN t.type = 'transfer' AND t.to_wallet_id = w.id THEN t.amount
-          ELSE 0
-        END
-      ), 0) AS current_balance
+      w.initial_balance + COALESCE(ledger.net_delta, 0) AS current_balance
     FROM wallets w
-    LEFT JOIN transactions t
-      ON (t.wallet_id = w.id OR t.to_wallet_id = w.id)
-      AND t.deleted_at IS NULL
+    LEFT JOIN (
+      SELECT wallet_id, SUM(delta) AS net_delta
+      FROM (
+        SELECT
+          wallet_id,
+          CASE WHEN type = 'income' THEN amount ELSE -amount END AS delta
+        FROM transactions
+        WHERE deleted_at IS NULL
+        UNION ALL
+        SELECT
+          to_wallet_id AS wallet_id,
+          amount AS delta
+        FROM transactions
+        WHERE deleted_at IS NULL
+          AND type = 'transfer'
+          AND to_wallet_id IS NOT NULL
+      )
+      GROUP BY wallet_id
+    ) ledger ON ledger.wallet_id = w.id
   ''';
 
   Stream<List<WalletBalance>> watchWallets({bool includeArchived = false}) {
@@ -44,7 +51,6 @@ class WalletRepository {
     final sql = '''
       $_balanceQuery
       $whereClause
-      GROUP BY w.id
       ORDER BY w.is_archived ASC, w.is_default_income DESC, w.created_at ASC
     ''';
 
@@ -58,7 +64,6 @@ class WalletRepository {
     final sql = '''
       $_balanceQuery
       WHERE w.id = ?
-      GROUP BY w.id
       LIMIT 1
     ''';
     final row = await _db

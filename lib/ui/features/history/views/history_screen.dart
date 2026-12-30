@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,7 +8,6 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/utils/date_utils.dart';
 import '../../../../data/models/app_models.dart';
-import '../../../../data/repositories/transaction_repository.dart';
 import '../../../core/widgets/transaction_tile.dart';
 import '../../transaction/views/transaction_sheet.dart';
 
@@ -19,11 +20,26 @@ class HistoryScreen extends ConsumerStatefulWidget {
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   final TextEditingController _searchController = TextEditingController();
+  Timer? _searchDebounce;
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    if (value.isEmpty) {
+      ref.read(historyFilterProvider.notifier).setQuery('');
+      return;
+    }
+    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) {
+        ref.read(historyFilterProvider.notifier).setQuery(value);
+      }
+    });
   }
 
   @override
@@ -34,8 +50,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final filter = ref.watch(historyFilterProvider);
     final filterNotifier = ref.read(historyFilterProvider.notifier);
     final wallets = ref.watch(activeWalletsProvider).value ?? const [];
-    final hide = ref.watch(appPreferencesProvider).hideBalance;
-    final txAsync = ref.watch(filteredTransactionsProvider);
+    final hide = ref.watch(
+      appPreferencesProvider.select((p) => p.hideBalance),
+    );
+    final groupedAsync = ref.watch(groupedHistoryProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -47,6 +65,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               filter.period != HistoryPeriod.month)
             TextButton(
               onPressed: () {
+                _searchDebounce?.cancel();
                 _searchController.clear();
                 filterNotifier.resetFilters();
               },
@@ -61,7 +80,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             child: TextField(
               controller: _searchController,
-              onChanged: filterNotifier.setQuery,
+              onChanged: _onSearchChanged,
               decoration: InputDecoration(
                 hintText: 'Cari catatan, kategori, atau bank...',
                 prefixIcon: const Icon(Icons.search_rounded),
@@ -69,6 +88,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     ? IconButton(
                         tooltip: 'Hapus pencarian',
                         onPressed: () {
+                          _searchDebounce?.cancel();
                           _searchController.clear();
                           filterNotifier.setQuery('');
                         },
@@ -147,18 +167,11 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
           const SizedBox(height: 10),
           // Grouped History List
           Expanded(
-            child: txAsync.when(
-              data: (items) {
-                var totalIncome = 0;
-                var totalExpense = 0;
-                for (final tx in items) {
-                  if (tx.type == TransactionTypes.income) {
-                    totalIncome += tx.amount;
-                  } else if (tx.type == TransactionTypes.expense) {
-                    totalExpense += tx.amount;
-                  }
-                }
-                final groups = TransactionRepository.groupByDay(items);
+            child: groupedAsync.when(
+              data: (data) {
+                final totalIncome = data.summary.income;
+                final totalExpense = data.summary.expense;
+                final groups = data.groups;
 
                 return Column(
                   children: [

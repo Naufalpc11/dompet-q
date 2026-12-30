@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/constants/app_constants.dart';
 import '../core/database/app_database.dart';
 import '../core/utils/date_utils.dart';
 import '../data/models/app_models.dart';
@@ -176,9 +177,41 @@ final historyFilterProvider =
   HistoryFilterNotifier.new,
 );
 
+/// Pre-grouped and summed history snapshot so UI rebuilds (e.g. toggling
+/// balance visibility) never recompute grouping or totals.
+class GroupedHistoryData {
+  const GroupedHistoryData({
+    required this.groups,
+    required this.summary,
+  });
+
+  final List<DayTransactionGroup> groups;
+  final CashflowSummary summary;
+}
+
 /// Filtered transaction stream for the History tab.
 final filteredTransactionsProvider =
     StreamProvider<List<TransactionDetail>>((ref) {
   final filter = ref.watch(historyFilterProvider);
   return ref.watch(transactionRepositoryProvider).watchFiltered(filter);
+});
+
+/// Memoized grouped history derived from [filteredTransactionsProvider].
+final groupedHistoryProvider = Provider<AsyncValue<GroupedHistoryData>>((ref) {
+  final asyncItems = ref.watch(filteredTransactionsProvider);
+  return asyncItems.whenData((items) {
+    var totalIncome = 0;
+    var totalExpense = 0;
+    for (final tx in items) {
+      if (tx.type == TransactionTypes.income) {
+        totalIncome += tx.amount;
+      } else if (tx.type == TransactionTypes.expense) {
+        totalExpense += tx.amount;
+      }
+    }
+    return GroupedHistoryData(
+      groups: TransactionRepository.groupByDay(items),
+      summary: CashflowSummary(income: totalIncome, expense: totalExpense),
+    );
+  });
 });

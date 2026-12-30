@@ -19,15 +19,18 @@ class DashboardScreen extends ConsumerWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final prefs = ref.watch(appPreferencesProvider);
+    final hide = ref.watch(
+      appPreferencesProvider.select((p) => p.hideBalance),
+    );
+    final dailyBudget = ref.watch(
+      appPreferencesProvider.select((p) => p.dailyBudget),
+    );
     final walletsAsync = ref.watch(activeWalletsProvider);
     final totalBalance = ref.watch(totalBalanceProvider);
     final todaySummary =
         ref.watch(todaySummaryProvider).value ?? CashflowSummary.empty;
     final recentAsync = ref.watch(recentTransactionsProvider);
     final today = ref.watch(currentDayProvider);
-
-    final hide = prefs.hideBalance;
 
     return Scaffold(
       body: SafeArea(
@@ -133,20 +136,23 @@ class DashboardScreen extends ConsumerWidget {
                 height: 112,
                 child: walletsAsync.when(
                   data: (wallets) {
-                    return ListView.separated(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                    return ListView.builder(
+                      padding: const EdgeInsets.only(left: 20, right: 8),
                       scrollDirection: Axis.horizontal,
+                      itemExtent: 180,
                       itemCount: wallets.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 12),
                       itemBuilder: (context, index) {
                         final w = wallets[index];
-                        return _WalletChipCard(
-                          wallet: w,
-                          hideBalance: hide,
-                          onTap: () => TransactionSheet.show(
-                            context,
-                            initialType: TransactionTypes.expense,
-                            initialWalletId: w.id,
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: _WalletChipCard(
+                            wallet: w,
+                            hideBalance: hide,
+                            onTap: () => TransactionSheet.show(
+                              context,
+                              initialType: TransactionTypes.expense,
+                              initialWalletId: w.id,
+                            ),
                           ),
                         );
                       },
@@ -173,7 +179,7 @@ class DashboardScreen extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
               sliver: SliverToBoxAdapter(
                 child: _DailyBudgetCard(
-                  dailyBudget: prefs.dailyBudget,
+                  dailyBudget: dailyBudget,
                   todayExpense: todaySummary.expense,
                   hideBalance: hide,
                   onEditBudget: () => showDailyBudgetDialog(context, ref),

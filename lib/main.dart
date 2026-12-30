@@ -53,13 +53,15 @@ class _DompetQAppState extends ConsumerState<DompetQApp>
 
   @override
   Widget build(BuildContext context) {
-    final themeMode = ref.watch(appPreferencesProvider).themeMode;
+    final themeMode = ref.watch(
+      appPreferencesProvider.select((p) => p.themeMode),
+    );
 
     return MaterialApp.router(
       title: 'DompetQ',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
       themeMode: themeMode,
       routerConfig: appRouter,
       locale: const Locale('id', 'ID'),
