@@ -375,6 +375,7 @@ class _WalletFormSheet extends ConsumerStatefulWidget {
   static Future<void> show(BuildContext context, {WalletBalance? editing}) {
     return showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => _WalletFormSheet(editing: editing),

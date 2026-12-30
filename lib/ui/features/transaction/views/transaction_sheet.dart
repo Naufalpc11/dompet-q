@@ -25,8 +25,11 @@ class TransactionSheet extends ConsumerStatefulWidget {
     String? initialWalletId,
     TransactionDetail? editingTransaction,
   }) {
+    // Dismiss any lingering SnackBar before opening the form.
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     return showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => TransactionSheet(
@@ -326,6 +329,8 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
         messenger.clearSnackBars();
         messenger.showSnackBar(
           SnackBar(
+            persist: false,
+            duration: const Duration(seconds: 3),
             content: Text(
               isTransfer
                   ? 'Transfer tersimpan'
@@ -383,6 +388,8 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
     messenger.clearSnackBars();
     messenger.showSnackBar(
       SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 3),
         content: const Text('Transaksi dihapus'),
         action: SnackBarAction(
           label: 'Undo',
