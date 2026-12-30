@@ -1,0 +1,8 @@
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/dompetq_icon.png"
+  adaptive_icon_background: "assets/icon/dompetq_background.png"
+  adaptive_icon_foreground: "assets/icon/dompetq_foreground.png"
+  adaptive_icon_foreground_inset: 0
+  min_sdk_android: 21
