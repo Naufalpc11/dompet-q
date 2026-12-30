@@ -1,0 +1,260 @@
+import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/constants/app_constants.dart';
+import '../../core/database/app_database.dart';
+import '../models/app_models.dart';
+
+class WalletRepository {
+  WalletRepository(this._db, {Uuid? uuid}) : _uuid = uuid ?? const Uuid();
+
+  final AppDatabase _db;
+  final Uuid _uuid;
+
+  static const String _balanceQuery = '''
+    SELECT
+      w.id,
+      w.name,
+      w.type,
+      w.initial_balance,
+      w.color_hex,
+      w.icon_code,
+      w.is_default_income,
+      w.include_in_total,
+      w.is_archived,
+      w.created_at,
+      w.initial_balance + COALESCE(SUM(
+        CASE
+          WHEN t.deleted_at IS NOT NULL THEN 0
+          WHEN t.type = 'income' AND t.wallet_id = w.id THEN t.amount
+          WHEN t.type = 'expense' AND t.wallet_id = w.id THEN -t.amount
+          WHEN t.type = 'transfer' AND t.wallet_id = w.id THEN -t.amount
+          WHEN t.type = 'transfer' AND t.to_wallet_id = w.id THEN t.amount
+          ELSE 0
+        END
+      ), 0) AS current_balance
+    FROM wallets w
+    LEFT JOIN transactions t
+      ON (t.wallet_id = w.id OR t.to_wallet_id = w.id)
+      AND t.deleted_at IS NULL
+  ''';
+
+  Stream<List<WalletBalance>> watchWallets({bool includeArchived = false}) {
+    final whereClause = includeArchived ? '' : 'WHERE w.is_archived = 0';
+    final sql = '''
+      $_balanceQuery
+      $whereClause
+      GROUP BY w.id
+      ORDER BY w.is_archived ASC, w.is_default_income DESC, w.created_at ASC
+    ''';
+
+    return _db
+        .customSelect(sql, readsFrom: {_db.wallets, _db.transactions})
+        .watch()
+        .map((rows) => rows.map(_mapRow).toList());
+  }
+
+  Future<WalletBalance?> getWalletById(String id) async {
+    final sql = '''
+      $_balanceQuery
+      WHERE w.id = ?
+      GROUP BY w.id
+      LIMIT 1
+    ''';
+    final row = await _db
+        .customSelect(
+          sql,
+          variables: [Variable.withString(id)],
+          readsFrom: {_db.wallets, _db.transactions},
+        )
+        .getSingleOrNull();
+    return row == null ? null : _mapRow(row);
+  }
+
+  Future<String> createWallet({
+    required String name,
+    required String type,
+    required int initialBalance,
+    required int colorHex,
+    required String iconCode,
+    bool isDefaultIncome = false,
+    bool includeInTotal = true,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Nama dompet tidak boleh kosong.');
+    }
+
+    final id = _uuid.v4();
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    await _db.transaction(() async {
+      if (isDefaultIncome) {
+        await _db.update(_db.wallets).write(
+              const WalletsCompanion(isDefaultIncome: Value(false)),
+            );
+      }
+
+      await _db.into(_db.wallets).insert(
+            WalletsCompanion.insert(
+              id: id,
+              name: trimmed,
+              type: type,
+              initialBalance: Value(initialBalance),
+              colorHex: colorHex,
+              iconCode: iconCode,
+              isDefaultIncome: Value(isDefaultIncome),
+              includeInTotal: Value(includeInTotal),
+              isArchived: const Value(false),
+              createdAt: now,
+            ),
+          );
+    });
+
+    return id;
+  }
+
+  Future<void> updateWallet({
+    required String id,
+    required String name,
+    required String type,
+    required int initialBalance,
+    required int colorHex,
+    required String iconCode,
+    required bool isDefaultIncome,
+    required bool includeInTotal,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError('Nama dompet tidak boleh kosong.');
+    }
+
+    await _db.transaction(() async {
+      if (isDefaultIncome) {
+        await _db.update(_db.wallets).write(
+              const WalletsCompanion(isDefaultIncome: Value(false)),
+            );
+      }
+
+      await (_db.update(_db.wallets)..where((w) => w.id.equals(id))).write(
+        WalletsCompanion(
+          name: Value(trimmed),
+          type: Value(type),
+          initialBalance: Value(initialBalance),
+          colorHex: Value(colorHex),
+          iconCode: Value(iconCode),
+          isDefaultIncome: Value(isDefaultIncome),
+          includeInTotal: Value(includeInTotal),
+        ),
+      );
+    });
+  }
+
+  Future<void> setDefaultIncome(String walletId) async {
+    await _db.transaction(() async {
+      await _db.update(_db.wallets).write(
+            const WalletsCompanion(isDefaultIncome: Value(false)),
+          );
+      await (_db.update(_db.wallets)..where((w) => w.id.equals(walletId)))
+          .write(const WalletsCompanion(isDefaultIncome: Value(true)));
+    });
+  }
+
+  Future<void> archiveWallet(String walletId) async {
+    await _db.transaction(() async {
+      final activeWallets = await (_db.select(_db.wallets)
+            ..where((w) => w.isArchived.equals(false))
+            ..orderBy([(w) => OrderingTerm.asc(w.createdAt)]))
+          .get();
+
+      if (activeWallets.length <= 1) {
+        throw StateError('Minimal harus ada 1 dompet aktif.');
+      }
+
+      final target = activeWallets.where((w) => w.id == walletId).firstOrNull;
+      if (target == null) return;
+
+      await (_db.update(_db.wallets)..where((w) => w.id.equals(walletId)))
+          .write(
+        const WalletsCompanion(
+          isArchived: Value(true),
+          isDefaultIncome: Value(false),
+        ),
+      );
+
+      if (target.isDefaultIncome) {
+        final fallback = activeWallets.firstWhere((w) => w.id != walletId);
+        await (_db.update(_db.wallets)..where((w) => w.id.equals(fallback.id)))
+            .write(const WalletsCompanion(isDefaultIncome: Value(true)));
+      }
+    });
+  }
+
+  Future<void> restoreWallet(String walletId) async {
+    await (_db.update(_db.wallets)..where((w) => w.id.equals(walletId))).write(
+      const WalletsCompanion(isArchived: Value(false)),
+    );
+  }
+
+  /// Creates an adjustment transaction so `currentBalance` matches [targetBalance].
+  /// Returns the created transaction ID, or `null` if no difference exists.
+  Future<String?> reconcileBalance({
+    required String walletId,
+    required int targetBalance,
+    String note = 'Penyesuaian saldo',
+  }) async {
+    return _db.transaction(() async {
+      final wallet = await getWalletById(walletId);
+      if (wallet == null) {
+        throw StateError('Dompet tidak ditemukan.');
+      }
+
+      final diff = targetBalance - wallet.currentBalance;
+      if (diff == 0) return null;
+
+      final isIncome = diff > 0;
+      final categoryId =
+          isIncome ? SeedIds.catAdjustmentInc : SeedIds.catAdjustmentExp;
+      final categoryExists = await (_db.select(_db.categories)
+            ..where((c) => c.id.equals(categoryId)))
+          .getSingleOrNull();
+
+      final txId = _uuid.v4();
+      final now = DateTime.now().millisecondsSinceEpoch;
+
+      await _db.into(_db.transactions).insert(
+            TransactionsCompanion.insert(
+              id: txId,
+              type: isIncome
+                  ? TransactionTypes.income
+                  : TransactionTypes.expense,
+              amount: diff.abs(),
+              walletId: walletId,
+              categoryId: Value(categoryExists == null ? null : categoryId),
+              note: Value(note.trim().isEmpty ? 'Penyesuaian saldo' : note.trim()),
+              occurredAt: now,
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+
+      return txId;
+    });
+  }
+
+  WalletBalance _mapRow(QueryRow row) {
+    return WalletBalance(
+      id: row.read<String>('id'),
+      name: row.read<String>('name'),
+      type: row.read<String>('type'),
+      initialBalance: row.read<int>('initial_balance'),
+      currentBalance: row.read<int>('current_balance'),
+      colorHex: row.read<int>('color_hex'),
+      iconCode: row.read<String>('icon_code'),
+      isDefaultIncome: row.read<bool>('is_default_income'),
+      includeInTotal: row.read<bool>('include_in_total'),
+      isArchived: row.read<bool>('is_archived'),
+      createdAt: row.read<int>('created_at'),
+    );
+  }
+}

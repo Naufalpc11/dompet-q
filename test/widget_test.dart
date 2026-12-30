@@ -1,0 +1,79 @@
+import 'package:dompetq/app/providers.dart';
+import 'package:dompetq/core/database/app_database.dart';
+import 'package:dompetq/main.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  testWidgets(
+    'DompetQ renders dashboard, navigates tabs, and opens quick-input sheet',
+    (tester) async {
+      // Test on a realistic Android phone viewport.
+      tester.view.physicalSize = const Size(412 * 3, 915 * 3);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await initializeDateFormatting('id_ID');
+      SharedPreferences.setMockInitialValues({'dompetq_daily_budget': 50000});
+      final prefs = await SharedPreferences.getInstance();
+      final testDb = AppDatabase(NativeDatabase.memory());
+
+      try {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              sharedPreferencesProvider.overrideWithValue(prefs),
+              appDatabaseProvider.overrideWithValue(testDb),
+            ],
+            child: const DompetQApp(),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+
+        // Dashboard checks
+        expect(find.text('DompetQ'), findsOneWidget);
+        expect(find.text('BNI'), findsOneWidget);
+        expect(find.text('BCA'), findsOneWidget);
+        expect(find.text('Ringkasan Hari Ini'), findsOneWidget);
+        expect(find.text('Budget Jajan Harian'), findsOneWidget);
+        expect(find.text('Beranda'), findsOneWidget);
+        expect(find.text('Riwayat'), findsOneWidget);
+        expect(find.text('Pengaturan'), findsOneWidget);
+        expect(find.text('Catat'), findsOneWidget);
+
+        // Navigate to History tab
+        await tester.tap(find.text('Riwayat'));
+        await tester.pumpAndSettle();
+        expect(find.text('Riwayat Transaksi'), findsOneWidget);
+        expect(find.text('Tidak ada transaksi ditemukan'), findsOneWidget);
+
+        // Navigate to Settings tab
+        await tester.tap(find.text('Pengaturan'));
+        await tester.pumpAndSettle();
+        expect(find.text('Kelola Dompet & Bank'), findsOneWidget);
+        expect(find.text('Export Backup (.json)'), findsOneWidget);
+        expect(find.text('Import / Restore Backup (.json)'), findsOneWidget);
+
+        // Open quick-input sheet from FAB
+        await tester.tap(find.text('Catat'));
+        await tester.pumpAndSettle();
+        expect(find.text('Catat Transaksi'), findsOneWidget);
+        expect(find.text('Simpan'), findsOneWidget);
+        await tester.tap(find.byTooltip('Tutup'));
+        await tester.pumpAndSettle();
+      } finally {
+        // Cleanly unmount & drain Drift's zero-duration stream cleanup timers
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.runAsync(testDb.close);
+        await tester.pump();
+      }
+    },
+  );
+}
