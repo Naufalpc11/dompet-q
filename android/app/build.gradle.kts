@@ -47,3 +47,17 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+// Keep Flutter's default app-release.apk untouched so CLI tooling works,
+// and automatically emit a friendly dompetQ-release.apk copy beside it.
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    doLast {
+        val apkDir = rootProject.projectDir.parentFile.resolve("build/app/outputs/flutter-apk")
+        val sourceApk = apkDir.resolve("app-release.apk")
+        val targetApk = apkDir.resolve("dompetQ-release.apk")
+        if (sourceApk.exists()) {
+            sourceApk.copyTo(targetApk, overwrite = true)
+            println("Copied release APK to: ${targetApk.absolutePath}")
+        }
+    }
+}
