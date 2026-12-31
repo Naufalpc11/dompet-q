@@ -173,3 +173,23 @@ class BackupPreview {
   final int transactionCount;
   final Map<String, dynamic> rawData;
 }
+
+/// Summary of transactions referencing a wallet before archival or deletion.
+class WalletTransactionImpact {
+  const WalletTransactionImpact({
+    required this.totalCount,
+    required this.directCount,
+    required this.transferCount,
+  });
+
+  /// All transactions referencing this wallet (including soft-deleted rows).
+  final int totalCount;
+
+  /// Direct income/expense transactions belonging to this wallet.
+  final int directCount;
+
+  /// Transfer transactions where this wallet is source or destination.
+  final int transferCount;
+
+  bool get isEmpty => totalCount == 0;
+}

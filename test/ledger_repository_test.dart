@@ -206,10 +206,12 @@ void main() {
       throwsA(isA<StateError>()),
     );
 
-    // Deleting default income wallet with transactions succeeds and promotes BCA
+    // Deleting default income wallet with preserveOtherWalletsOnTransfer=false
+    // removes the transfer too and promotes BCA.
     await walletRepo.deleteWalletPermanently(
       SeedIds.walletBni,
       deleteTransactions: true,
+      preserveOtherWalletsOnTransfer: false,
     );
     final remaining = await walletRepo.watchWallets().first;
     expect(remaining.length, 1);
@@ -222,6 +224,103 @@ void main() {
       walletRepo.deleteWalletPermanently(SeedIds.walletBca),
       throwsA(isA<StateError>()),
     );
+  });
+
+  test('deleteWalletPermanently preserves surviving bank balance and moves rest',
+      () async {
+    final now = DateTime.now();
+    await txRepo.addTransaction(
+      type: TransactionTypes.income,
+      amount: 1000000,
+      walletId: SeedIds.walletBni,
+      note: 'Gaji',
+      occurredAt: now,
+    );
+    await txRepo.addTransaction(
+      type: TransactionTypes.transfer,
+      amount: 300000,
+      walletId: SeedIds.walletBni,
+      toWalletId: SeedIds.walletBca,
+      note: 'Top up',
+      occurredAt: now,
+    );
+    await txRepo.addTransaction(
+      type: TransactionTypes.transfer,
+      amount: 50000,
+      walletId: SeedIds.walletBca,
+      toWalletId: SeedIds.walletBni,
+      note: 'Balikin',
+      occurredAt: now,
+    );
+
+    final impact = await walletRepo.getWalletTransactionImpact(SeedIds.walletBni);
+    expect(impact.totalCount, 3);
+    expect(impact.directCount, 1);
+    expect(impact.transferCount, 2);
+
+    // Soft-deleted transfer must stay soft-deleted after conversion
+    final deletedIds = await txRepo.addTransaction(
+      type: TransactionTypes.transfer,
+      amount: 10000,
+      walletId: SeedIds.walletBni,
+      toWalletId: SeedIds.walletBca,
+      note: 'Batal',
+      occurredAt: now,
+    );
+    await txRepo.softDeleteMany(deletedIds);
+
+    // Before deleting BNI: BNI = 750.000, BCA = 250.000
+    await walletRepo.deleteWalletPermanently(
+      SeedIds.walletBni,
+      deleteTransactions: true,
+      preserveOtherWalletsOnTransfer: true,
+      moveRemainingBalanceToWalletId: SeedIds.walletBca,
+    );
+
+    final bca = await walletRepo.getWalletById(SeedIds.walletBca);
+    // 250.000 (preserved transfers) + 750.000 (moved remainder) = 1.000.000
+    expect(bca!.currentBalance, 1000000);
+    expect(bca.isDefaultIncome, isTrue);
+
+    final bcaHistory = await txRepo.watchRecent(limit: 10).first;
+    // Only 3 non-deleted entries: 2 converted transfers + 1 remaining balance income
+    expect(bcaHistory.length, 3);
+    expect(
+      bcaHistory.any((t) => t.note.contains('Transfer dari BNI (dihapus)')),
+      isTrue,
+    );
+    expect(
+      bcaHistory.any((t) => t.note.contains('Transfer ke BNI (dihapus)')),
+      isTrue,
+    );
+  });
+
+  test('archiveWallet can move remaining balance so archived wallet is zero',
+      () async {
+    final now = DateTime.now();
+    await txRepo.addTransaction(
+      type: TransactionTypes.income,
+      amount: 700000,
+      walletId: SeedIds.walletBni,
+      occurredAt: now,
+    );
+    await txRepo.addTransaction(
+      type: TransactionTypes.income,
+      amount: 300000,
+      walletId: SeedIds.walletBca,
+      occurredAt: now,
+    );
+
+    await walletRepo.archiveWallet(
+      SeedIds.walletBca,
+      moveRemainingBalanceToWalletId: SeedIds.walletBni,
+    );
+
+    final bni = await walletRepo.getWalletById(SeedIds.walletBni);
+    final bca = await walletRepo.getWalletById(SeedIds.walletBca);
+    expect(bni!.currentBalance, 1000000);
+    expect(bca!.currentBalance, 0);
+    expect(bca.isArchived, isTrue);
   });
 
   test('backup export, validate, restore, and CSV escaping work cleanly',

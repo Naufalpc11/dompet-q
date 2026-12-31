@@ -348,47 +348,127 @@ class _WalletManageTile extends ConsumerWidget {
     WidgetRef ref,
     WalletBalance wallet,
   ) async {
-    final ok = await showDialog<bool>(
+    final activeWallets = ref.read(activeWalletsProvider).value ?? const [];
+    final otherWallets =
+        activeWallets.where((w) => w.id != wallet.id).toList();
+    final hasPositiveBalance =
+        wallet.currentBalance > 0 && otherWallets.isNotEmpty;
+
+    var moveBalance = hasPositiveBalance;
+    String? destinationId = hasPositiveBalance
+        ? (otherWallets.where((w) => w.isDefaultIncome).firstOrNull?.id ??
+            otherWallets.first.id)
+        : null;
+
+    final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Arsipkan ${wallet.name}?'),
-        content: const Text(
-          'Riwayat transaksi lama tetap aman tersimpan, namun dompet ini tidak akan muncul di pilihan input baru.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppPalette.warning,
-              minimumSize: const Size(96, 42),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final theme = Theme.of(ctx);
+          return AlertDialog(
+            title: Text('Arsipkan ${wallet.name}?'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Riwayat transaksi lama tetap aman tersimpan, namun ${wallet.name} akan disembunyikan dari daftar aktif.',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  if (hasPositiveBalance) ...[
+                    const SizedBox(height: 14),
+                    CheckboxListTile(
+                      value: moveBalance,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        'Pindahkan sisa saldo (${CurrencyFormatter.format(wallet.currentBalance)})',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'Saldo dompet arsip jadi Rp 0 agar tetap rapi.',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      onChanged: (v) =>
+                          setDialogState(() => moveBalance = v ?? false),
+                    ),
+                    if (moveBalance) ...[
+                      const SizedBox(height: 6),
+                      DropdownButtonFormField<String>(
+                        initialValue: destinationId,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Pindahkan ke Dompet',
+                          isDense: true,
+                        ),
+                        items: otherWallets
+                            .map(
+                              (w) => DropdownMenuItem(
+                                value: w.id,
+                                child: Text(w.name),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (val) =>
+                            setDialogState(() => destinationId = val),
+                      ),
+                    ],
+                  ],
+                ],
+              ),
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Arsipkan'),
-          ),
-        ],
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppPalette.warning,
+                  minimumSize: const Size(96, 42),
+                ),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Arsipkan'),
+              ),
+            ],
+          );
+        },
       ),
     );
-    if (ok != true || !context.mounted) return;
+    if (confirmed != true || !context.mounted) return;
 
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      await ref.read(walletRepositoryProvider).archiveWallet(wallet.id);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('${wallet.name} diarsipkan')),
-        );
-      }
-    } on StateError catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.message),
-            backgroundColor: AppPalette.expense,
+      final moveTo =
+          (hasPositiveBalance && moveBalance) ? destinationId : null;
+      await ref.read(walletRepositoryProvider).archiveWallet(
+            wallet.id,
+            moveRemainingBalanceToWalletId: moveTo,
+          );
+      messenger.showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 3),
+          content: Text(
+            moveTo != null
+                ? '${wallet.name} diarsipkan & sisa saldo dipindahkan'
+                : '${wallet.name} diarsipkan',
           ),
-        );
-      }
+        ),
+      );
+    } on StateError catch (e) {
+      messenger.showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 3),
+          content: Text(e.message),
+          backgroundColor: AppPalette.expense,
+        ),
+      );
     }
   }
 }
@@ -401,37 +481,174 @@ Future<void> _confirmDeleteWallet(
   WalletBalance wallet,
 ) async {
   final repo = ref.read(walletRepositoryProvider);
-  final txCount = await repo.countTransactionsForWallet(wallet.id);
+  final impact = await repo.getWalletTransactionImpact(wallet.id);
   if (!context.mounted) return;
+
+  final activeWallets = ref.read(activeWalletsProvider).value ?? const [];
+  final otherWallets = activeWallets.where((w) => w.id != wallet.id).toList();
+  final hasPositiveBalance =
+      wallet.currentBalance > 0 && otherWallets.isNotEmpty;
+
+  var preserveTransfers = true;
+  var moveBalance = false;
+  String? destinationId = hasPositiveBalance
+      ? (otherWallets.where((w) => w.isDefaultIncome).firstOrNull?.id ??
+          otherWallets.first.id)
+      : null;
 
   final choice = await showDialog<_DeleteWalletChoice>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text('Hapus ${wallet.name}?'),
-      content: Text(
-        txCount == 0
-            ? 'Dompet ini belum memiliki transaksi dan akan dihapus permanen.'
-            : 'Dompet ini terhubung ke $txCount transaksi (termasuk transfer/arsip). Menghapus permanen juga akan menghapus seluruh transaksi terkait secara permanen.',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(_DeleteWalletChoice.cancel),
-          child: const Text('Batal'),
-        ),
-        if (txCount > 0 && !wallet.isArchived)
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(_DeleteWalletChoice.archive),
-            child: const Text('Arsipkan Saja'),
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) {
+        final theme = Theme.of(ctx);
+        final colorScheme = theme.colorScheme;
+        return AlertDialog(
+          title: Text('Hapus ${wallet.name}?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (impact.isEmpty)
+                  Text(
+                    wallet.currentBalance > 0
+                        ? 'Dompet ini belum memiliki transaksi dan memiliki saldo awal ${CurrencyFormatter.format(wallet.currentBalance)}.'
+                        : 'Dompet ini belum memiliki transaksi dan akan dihapus permanen.',
+                    style: theme.textTheme.bodyMedium,
+                  )
+                else ...[
+                  Text(
+                    'Dompet ini terhubung ke ${impact.totalCount} transaksi:',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerLow,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (impact.directCount > 0)
+                          Text(
+                            '• ${impact.directCount} pemasukan/pengeluaran (dihapus)',
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                        if (impact.transferCount > 0)
+                          Text(
+                            '• ${impact.transferCount} transfer ke/dari bank lain',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: colorScheme.primary,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+                if (impact.transferCount > 0) ...[
+                  const SizedBox(height: 12),
+                  CheckboxListTile(
+                    value: preserveTransfers,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text(
+                      'Jaga saldo bank lain',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      preserveTransfers
+                          ? 'Transfer otomatis diubah jadi Pemasukan/Pengeluaran di bank pasangan agar saldo m-banking tetap cocok.'
+                          : 'Transfer juga akan dihapus (saldo bank pasangan akan ikut berubah!).',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: preserveTransfers
+                            ? colorScheme.onSurfaceVariant
+                            : AppPalette.expense,
+                      ),
+                    ),
+                    onChanged: (v) =>
+                        setDialogState(() => preserveTransfers = v ?? true),
+                  ),
+                ],
+                if (hasPositiveBalance) ...[
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    value: moveBalance,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(
+                      'Pindahkan sisa saldo (${CurrencyFormatter.format(wallet.currentBalance)})',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Dicatat sebagai pemasukan di dompet tujuan.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onChanged: (v) =>
+                        setDialogState(() => moveBalance = v ?? false),
+                  ),
+                  if (moveBalance) ...[
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      initialValue: destinationId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Pindahkan ke Dompet',
+                        isDense: true,
+                      ),
+                      items: otherWallets
+                          .map(
+                            (w) => DropdownMenuItem(
+                              value: w.id,
+                              child: Text(w.name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) =>
+                          setDialogState(() => destinationId = val),
+                    ),
+                  ],
+                ],
+              ],
+            ),
           ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: AppPalette.expense,
-            minimumSize: const Size(100, 42),
-          ),
-          onPressed: () => Navigator.of(ctx).pop(_DeleteWalletChoice.deleteAll),
-          child: Text(txCount > 0 ? 'Hapus Semua' : 'Hapus'),
-        ),
-      ],
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(ctx).pop(_DeleteWalletChoice.cancel),
+              child: const Text('Batal'),
+            ),
+            if (!impact.isEmpty && !wallet.isArchived)
+              TextButton(
+                onPressed: () =>
+                    Navigator.of(ctx).pop(_DeleteWalletChoice.archive),
+                child: const Text('Arsipkan Saja'),
+              ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppPalette.expense,
+                minimumSize: const Size(100, 42),
+              ),
+              onPressed: () =>
+                  Navigator.of(ctx).pop(_DeleteWalletChoice.deleteAll),
+              child: Text(impact.isEmpty ? 'Hapus' : 'Hapus Permanen'),
+            ),
+          ],
+        );
+      },
     ),
   );
 
@@ -442,30 +659,43 @@ Future<void> _confirmDeleteWallet(
   }
 
   final messenger = ScaffoldMessenger.of(context);
+  final moveTo = (hasPositiveBalance && moveBalance) ? destinationId : null;
   try {
     if (choice == _DeleteWalletChoice.archive) {
-      await repo.archiveWallet(wallet.id);
-      messenger.showSnackBar(
-        SnackBar(
-          persist: false,
-          duration: const Duration(seconds: 3),
-          content: Text('${wallet.name} diarsipkan'),
-        ),
-      );
-    } else {
-      await repo.deleteWalletPermanently(
+      await repo.archiveWallet(
         wallet.id,
-        deleteTransactions: txCount > 0,
+        moveRemainingBalanceToWalletId: moveTo,
       );
       messenger.showSnackBar(
         SnackBar(
           persist: false,
           duration: const Duration(seconds: 3),
           content: Text(
-            txCount > 0
-                ? '${wallet.name} dan $txCount transaksi terkait dihapus'
-                : '${wallet.name} dihapus permanen',
+            moveTo != null
+                ? '${wallet.name} diarsipkan & sisa saldo dipindahkan'
+                : '${wallet.name} diarsipkan',
           ),
+        ),
+      );
+    } else {
+      await repo.deleteWalletPermanently(
+        wallet.id,
+        deleteTransactions: !impact.isEmpty,
+        preserveOtherWalletsOnTransfer: preserveTransfers,
+        moveRemainingBalanceToWalletId: moveTo,
+      );
+      final msg = impact.isEmpty
+          ? (moveTo != null
+              ? '${wallet.name} dihapus & sisa saldo dipindahkan'
+              : '${wallet.name} dihapus permanen')
+          : (preserveTransfers && impact.transferCount > 0
+              ? '${wallet.name} dihapus · saldo bank lain tetap aman'
+              : '${wallet.name} dan ${impact.totalCount} transaksi terkait dihapus');
+      messenger.showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 3),
+          content: Text(msg),
         ),
       );
     }

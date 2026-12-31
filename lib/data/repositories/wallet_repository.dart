@@ -165,7 +165,10 @@ class WalletRepository {
     });
   }
 
-  Future<void> archiveWallet(String walletId) async {
+  Future<void> archiveWallet(
+    String walletId, {
+    String? moveRemainingBalanceToWalletId,
+  }) async {
     await _db.transaction(() async {
       final activeWallets = await (_db.select(_db.wallets)
             ..where((w) => w.isArchived.equals(false))
@@ -178,6 +181,40 @@ class WalletRepository {
 
       final target = activeWallets.where((w) => w.id == walletId).firstOrNull;
       if (target == null) return;
+
+      if (moveRemainingBalanceToWalletId != null) {
+        if (moveRemainingBalanceToWalletId == walletId) {
+          throw ArgumentError('Dompet tujuan harus berbeda.');
+        }
+        final destination = activeWallets
+            .where((w) => w.id == moveRemainingBalanceToWalletId)
+            .firstOrNull;
+        if (destination == null) {
+          throw StateError('Dompet tujuan tidak ditemukan atau sudah diarsip.');
+        }
+
+        final currentWallet = await getWalletById(walletId);
+        final remaining = currentWallet?.currentBalance ?? 0;
+        if (remaining > 0) {
+          final now = DateTime.now().millisecondsSinceEpoch;
+          await _db.into(_db.transactions).insert(
+                TransactionsCompanion.insert(
+                  id: _uuid.v4(),
+                  type: TransactionTypes.transfer,
+                  amount: remaining,
+                  walletId: walletId,
+                  toWalletId: Value(moveRemainingBalanceToWalletId),
+                  categoryId: const Value(null),
+                  note: Value(
+                    'Pindah sisa saldo sebelum arsip (${target.name})',
+                  ),
+                  occurredAt: now,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
+        }
+      }
 
       await (_db.update(_db.wallets)..where((w) => w.id.equals(walletId)))
           .write(
@@ -201,12 +238,16 @@ class WalletRepository {
     );
   }
 
-  /// Counts all transactions referencing [walletId] (including soft-deleted rows)
-  /// so permanent deletion never violates SQLite foreign keys.
-  Future<int> countTransactionsForWallet(String walletId) async {
+  /// Counts direct vs transfer transactions referencing [walletId]
+  /// (including soft-deleted rows) so deletion never violates foreign keys.
+  Future<WalletTransactionImpact> getWalletTransactionImpact(
+    String walletId,
+  ) async {
     final row = await _db.customSelect(
       '''
-      SELECT COUNT(*) AS cnt
+      SELECT
+        COUNT(*) AS total_cnt,
+        COALESCE(SUM(CASE WHEN type = 'transfer' THEN 1 ELSE 0 END), 0) AS transfer_cnt
       FROM transactions
       WHERE wallet_id = ? OR to_wallet_id = ?
       ''',
@@ -216,15 +257,36 @@ class WalletRepository {
       ],
       readsFrom: {_db.transactions},
     ).getSingle();
-    return row.read<int>('cnt');
+
+    final total = row.read<int>('total_cnt');
+    final transfers = row.read<int>('transfer_cnt');
+    return WalletTransactionImpact(
+      totalCount: total,
+      directCount: total - transfers,
+      transferCount: transfers,
+    );
   }
 
-  /// Permanently deletes a wallet. When [deleteTransactions] is true, all
-  /// transactions referencing this wallet (source or transfer target) are
-  /// removed atomically before deleting the wallet row.
+  /// Counts all transactions referencing [walletId] (including soft-deleted rows).
+  Future<int> countTransactionsForWallet(String walletId) async {
+    final impact = await getWalletTransactionImpact(walletId);
+    return impact.totalCount;
+  }
+
+  /// Permanently deletes a wallet inside a single atomic DB transaction.
+  ///
+  /// - When [moveRemainingBalanceToWalletId] is set and the wallet has a
+  ///   positive balance, an income transaction is recorded on the destination
+  ///   wallet so total money is conserved after deletion.
+  /// - When [preserveOtherWalletsOnTransfer] is true (fintech best practice),
+  ///   transfers involving this wallet are converted to regular income/expense
+  ///   entries on the surviving wallet so the surviving wallet's balance stays
+  ///   100% consistent with real bank statements.
   Future<void> deleteWalletPermanently(
     String walletId, {
     bool deleteTransactions = false,
+    bool preserveOtherWalletsOnTransfer = true,
+    String? moveRemainingBalanceToWalletId,
   }) async {
     await _db.transaction(() async {
       final target = await (_db.select(_db.wallets)
@@ -241,24 +303,129 @@ class WalletRepository {
         throw StateError('Minimal harus ada 1 dompet aktif.');
       }
 
-      final txCount = await countTransactionsForWallet(walletId);
-      if (txCount > 0 && !deleteTransactions) {
+      final impact = await getWalletTransactionImpact(walletId);
+      if (impact.totalCount > 0 && !deleteTransactions) {
         throw StateError(
-          'Dompet masih memiliki $txCount transaksi. Arsipkan saja atau hapus beserta transaksinya.',
+          'Dompet masih memiliki ${impact.totalCount} transaksi. Arsipkan saja atau hapus beserta transaksinya.',
         );
       }
 
-      if (txCount > 0) {
-        await (_db.delete(_db.transactions)
-              ..where(
-                (t) =>
-                    t.walletId.equals(walletId) | t.toWalletId.equals(walletId),
-              ))
-            .go();
+      final now = DateTime.now().millisecondsSinceEpoch;
+
+      // Step 1: Optionally move remaining positive balance to another wallet.
+      if (moveRemainingBalanceToWalletId != null) {
+        if (moveRemainingBalanceToWalletId == walletId) {
+          throw ArgumentError('Dompet tujuan harus berbeda.');
+        }
+        final destination = await (_db.select(_db.wallets)
+              ..where((w) => w.id.equals(moveRemainingBalanceToWalletId)))
+            .getSingleOrNull();
+        if (destination == null) {
+          throw StateError('Dompet tujuan tidak ditemukan.');
+        }
+
+        final currentWallet = await getWalletById(walletId);
+        final remaining = currentWallet?.currentBalance ?? 0;
+        if (remaining > 0) {
+          final incOther = await (_db.select(_db.categories)
+                ..where((c) => c.id.equals(SeedIds.catIncomeOther)))
+              .getSingleOrNull();
+          await _db.into(_db.transactions).insert(
+                TransactionsCompanion.insert(
+                  id: _uuid.v4(),
+                  type: TransactionTypes.income,
+                  amount: remaining,
+                  walletId: moveRemainingBalanceToWalletId,
+                  categoryId: Value(incOther?.id),
+                  note: Value('Sisa saldo dari ${target.name} (dihapus)'),
+                  occurredAt: now,
+                  createdAt: now,
+                  updatedAt: now,
+                ),
+              );
+        }
       }
 
+      // Step 2: Handle transfers involving this wallet.
+      final transfers = await (_db.select(_db.transactions)
+            ..where(
+              (t) =>
+                  t.type.equals(TransactionTypes.transfer) &
+                  (t.walletId.equals(walletId) |
+                      t.toWalletId.equals(walletId)),
+            ))
+          .get();
+
+      if (transfers.isNotEmpty) {
+        if (preserveOtherWalletsOnTransfer) {
+          final incOther = await (_db.select(_db.categories)
+                ..where((c) => c.id.equals(SeedIds.catIncomeOther)))
+              .getSingleOrNull();
+          final expOther = await (_db.select(_db.categories)
+                ..where((c) => c.id.equals(SeedIds.catExpenseOther)))
+              .getSingleOrNull();
+
+          for (final tx in transfers) {
+            final isOutgoing = tx.walletId == walletId;
+            final otherWalletId = isOutgoing ? tx.toWalletId : tx.walletId;
+
+            if (otherWalletId == null || otherWalletId == walletId) {
+              await (_db.delete(_db.transactions)
+                    ..where((t) => t.id.equals(tx.id)))
+                  .go();
+              continue;
+            }
+
+            final baseLabel = isOutgoing
+                ? 'Transfer dari ${target.name} (dihapus)'
+                : 'Transfer ke ${target.name} (dihapus)';
+            final trimmedNote = tx.note.trim();
+            final newNote =
+                trimmedNote.isEmpty ? baseLabel : '$trimmedNote · $baseLabel';
+
+            await (_db.update(_db.transactions)
+                  ..where((t) => t.id.equals(tx.id)))
+                .write(
+              TransactionsCompanion(
+                type: Value(
+                  isOutgoing
+                      ? TransactionTypes.income
+                      : TransactionTypes.expense,
+                ),
+                walletId: Value(otherWalletId),
+                toWalletId: const Value(null),
+                categoryId: Value(
+                  isOutgoing ? incOther?.id : expOther?.id,
+                ),
+                note: Value(newNote),
+                updatedAt: Value(now),
+              ),
+            );
+          }
+        } else {
+          await (_db.delete(_db.transactions)
+                ..where(
+                  (t) =>
+                      t.type.equals(TransactionTypes.transfer) &
+                      (t.walletId.equals(walletId) |
+                          t.toWalletId.equals(walletId)),
+                ))
+              .go();
+        }
+      }
+
+      // Step 3: Delete direct income/expense transactions owned by this wallet.
+      await (_db.delete(_db.transactions)
+            ..where(
+              (t) =>
+                  t.walletId.equals(walletId) | t.toWalletId.equals(walletId),
+            ))
+          .go();
+
+      // Step 4: Delete the wallet row.
       await (_db.delete(_db.wallets)..where((w) => w.id.equals(walletId))).go();
 
+      // Step 5: Promote another active wallet if default income was deleted.
       if (target.isDefaultIncome) {
         final fallback =
             activeWallets.where((w) => w.id != walletId).firstOrNull;
