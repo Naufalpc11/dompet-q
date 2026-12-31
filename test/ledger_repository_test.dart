@@ -176,6 +176,54 @@ void main() {
     );
   });
 
+  test('deleteWalletPermanently enforces FK safety and promotes default',
+      () async {
+    final extraId = await walletRepo.createWallet(
+      name: 'GoPay',
+      type: WalletTypes.ewallet,
+      initialBalance: 0,
+      colorHex: 0xFF0284C7,
+      iconCode: 'smartphone',
+    );
+    expect(await walletRepo.countTransactionsForWallet(extraId), 0);
+
+    // Unused wallet deletes cleanly
+    await walletRepo.deleteWalletPermanently(extraId);
+    expect(await walletRepo.getWalletById(extraId), isNull);
+
+    // Wallet with linked transfer requires explicit deleteTransactions: true
+    await txRepo.addTransaction(
+      type: TransactionTypes.transfer,
+      amount: 50000,
+      walletId: SeedIds.walletBni,
+      toWalletId: SeedIds.walletBca,
+      occurredAt: DateTime.now(),
+    );
+    expect(await walletRepo.countTransactionsForWallet(SeedIds.walletBni), 1);
+
+    await expectLater(
+      walletRepo.deleteWalletPermanently(SeedIds.walletBni),
+      throwsA(isA<StateError>()),
+    );
+
+    // Deleting default income wallet with transactions succeeds and promotes BCA
+    await walletRepo.deleteWalletPermanently(
+      SeedIds.walletBni,
+      deleteTransactions: true,
+    );
+    final remaining = await walletRepo.watchWallets().first;
+    expect(remaining.length, 1);
+    expect(remaining.first.id, SeedIds.walletBca);
+    expect(remaining.first.isDefaultIncome, isTrue);
+    expect(remaining.first.currentBalance, 0);
+
+    // Last active wallet cannot be deleted
+    await expectLater(
+      walletRepo.deleteWalletPermanently(SeedIds.walletBca),
+      throwsA(isA<StateError>()),
+    );
+  });
+
   test('backup export, validate, restore, and CSV escaping work cleanly',
       () async {
     await txRepo.addTransaction(

@@ -81,13 +81,27 @@ class WalletsScreen extends ConsumerWidget {
                         subtitle: Text(
                           'Saldo: ${CurrencyFormatter.format(wallet.currentBalance)}',
                         ),
-                        trailing: TextButton(
-                          onPressed: () async {
-                            await ref
-                                .read(walletRepositoryProvider)
-                                .restoreWallet(wallet.id);
-                          },
-                          child: const Text('Pulihkan'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            TextButton(
+                              onPressed: () async {
+                                await ref
+                                    .read(walletRepositoryProvider)
+                                    .restoreWallet(wallet.id);
+                              },
+                              child: const Text('Pulihkan'),
+                            ),
+                            IconButton(
+                              tooltip: 'Hapus permanen',
+                              onPressed: () =>
+                                  _confirmDeleteWallet(context, ref, wallet),
+                              icon: const Icon(
+                                Icons.delete_outline_rounded,
+                                color: AppPalette.expense,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -235,10 +249,22 @@ class _WalletManageTile extends ConsumerWidget {
                   icon: const Icon(
                     Icons.archive_outlined,
                     size: 16,
-                    color: AppPalette.expense,
+                    color: AppPalette.warning,
                   ),
                   label: const Text(
                     'Arsip',
+                    style: TextStyle(color: AppPalette.warning),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _confirmDeleteWallet(context, ref, wallet),
+                  icon: const Icon(
+                    Icons.delete_outline_rounded,
+                    size: 16,
+                    color: AppPalette.expense,
+                  ),
+                  label: const Text(
+                    'Hapus',
                     style: TextStyle(color: AppPalette.expense),
                   ),
                 ),
@@ -336,7 +362,7 @@ class _WalletManageTile extends ConsumerWidget {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppPalette.expense,
+              backgroundColor: AppPalette.warning,
               minimumSize: const Size(96, 42),
             ),
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -364,6 +390,94 @@ class _WalletManageTile extends ConsumerWidget {
         );
       }
     }
+  }
+}
+
+enum _DeleteWalletChoice { cancel, archive, deleteAll }
+
+Future<void> _confirmDeleteWallet(
+  BuildContext context,
+  WidgetRef ref,
+  WalletBalance wallet,
+) async {
+  final repo = ref.read(walletRepositoryProvider);
+  final txCount = await repo.countTransactionsForWallet(wallet.id);
+  if (!context.mounted) return;
+
+  final choice = await showDialog<_DeleteWalletChoice>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Hapus ${wallet.name}?'),
+      content: Text(
+        txCount == 0
+            ? 'Dompet ini belum memiliki transaksi dan akan dihapus permanen.'
+            : 'Dompet ini terhubung ke $txCount transaksi (termasuk transfer/arsip). Menghapus permanen juga akan menghapus seluruh transaksi terkait secara permanen.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(_DeleteWalletChoice.cancel),
+          child: const Text('Batal'),
+        ),
+        if (txCount > 0 && !wallet.isArchived)
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(_DeleteWalletChoice.archive),
+            child: const Text('Arsipkan Saja'),
+          ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppPalette.expense,
+            minimumSize: const Size(100, 42),
+          ),
+          onPressed: () => Navigator.of(ctx).pop(_DeleteWalletChoice.deleteAll),
+          child: Text(txCount > 0 ? 'Hapus Semua' : 'Hapus'),
+        ),
+      ],
+    ),
+  );
+
+  if (choice == null ||
+      choice == _DeleteWalletChoice.cancel ||
+      !context.mounted) {
+    return;
+  }
+
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    if (choice == _DeleteWalletChoice.archive) {
+      await repo.archiveWallet(wallet.id);
+      messenger.showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 3),
+          content: Text('${wallet.name} diarsipkan'),
+        ),
+      );
+    } else {
+      await repo.deleteWalletPermanently(
+        wallet.id,
+        deleteTransactions: txCount > 0,
+      );
+      messenger.showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 3),
+          content: Text(
+            txCount > 0
+                ? '${wallet.name} dan $txCount transaksi terkait dihapus'
+                : '${wallet.name} dihapus permanen',
+          ),
+        ),
+      );
+    }
+  } on StateError catch (e) {
+    messenger.showSnackBar(
+      SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 3),
+        content: Text(e.message),
+        backgroundColor: AppPalette.expense,
+      ),
+    );
   }
 }
 

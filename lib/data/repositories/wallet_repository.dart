@@ -201,6 +201,76 @@ class WalletRepository {
     );
   }
 
+  /// Counts all transactions referencing [walletId] (including soft-deleted rows)
+  /// so permanent deletion never violates SQLite foreign keys.
+  Future<int> countTransactionsForWallet(String walletId) async {
+    final row = await _db.customSelect(
+      '''
+      SELECT COUNT(*) AS cnt
+      FROM transactions
+      WHERE wallet_id = ? OR to_wallet_id = ?
+      ''',
+      variables: [
+        Variable.withString(walletId),
+        Variable.withString(walletId),
+      ],
+      readsFrom: {_db.transactions},
+    ).getSingle();
+    return row.read<int>('cnt');
+  }
+
+  /// Permanently deletes a wallet. When [deleteTransactions] is true, all
+  /// transactions referencing this wallet (source or transfer target) are
+  /// removed atomically before deleting the wallet row.
+  Future<void> deleteWalletPermanently(
+    String walletId, {
+    bool deleteTransactions = false,
+  }) async {
+    await _db.transaction(() async {
+      final target = await (_db.select(_db.wallets)
+            ..where((w) => w.id.equals(walletId)))
+          .getSingleOrNull();
+      if (target == null) return;
+
+      final activeWallets = await (_db.select(_db.wallets)
+            ..where((w) => w.isArchived.equals(false))
+            ..orderBy([(w) => OrderingTerm.asc(w.createdAt)]))
+          .get();
+
+      if (!target.isArchived && activeWallets.length <= 1) {
+        throw StateError('Minimal harus ada 1 dompet aktif.');
+      }
+
+      final txCount = await countTransactionsForWallet(walletId);
+      if (txCount > 0 && !deleteTransactions) {
+        throw StateError(
+          'Dompet masih memiliki $txCount transaksi. Arsipkan saja atau hapus beserta transaksinya.',
+        );
+      }
+
+      if (txCount > 0) {
+        await (_db.delete(_db.transactions)
+              ..where(
+                (t) =>
+                    t.walletId.equals(walletId) | t.toWalletId.equals(walletId),
+              ))
+            .go();
+      }
+
+      await (_db.delete(_db.wallets)..where((w) => w.id.equals(walletId))).go();
+
+      if (target.isDefaultIncome) {
+        final fallback =
+            activeWallets.where((w) => w.id != walletId).firstOrNull;
+        if (fallback != null) {
+          await (_db.update(_db.wallets)
+                ..where((w) => w.id.equals(fallback.id)))
+              .write(const WalletsCompanion(isDefaultIncome: Value(true)));
+        }
+      }
+    });
+  }
+
   /// Creates an adjustment transaction so `currentBalance` matches [targetBalance].
   /// Returns the created transaction ID, or `null` if no difference exists.
   Future<String?> reconcileBalance({
