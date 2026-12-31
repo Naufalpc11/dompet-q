@@ -96,20 +96,32 @@ void main() {
       expect(find.text('Import / Restore Backup (.json)'), findsOneWidget);
 
       // Sub-page WalletsScreen must hide the global '+ Catat' FAB (no overlap)
+      // and show compact cards whose tap opens the Detail Bottom Sheet.
       await tester.tap(find.text('Kelola Dompet & Bank'));
       await tester.pumpAndSettle();
       expect(find.text('Tambah Dompet'), findsOneWidget);
       expect(find.text('Catat'), findsNothing);
+      expect(find.byIcon(Icons.drag_handle_rounded), findsNWidgets(2));
+      expect(find.byIcon(Icons.star_rounded), findsOneWidget);
+
+      await tester.tap(find.text('BCA'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sesuaikan Saldo'), findsOneWidget);
+      expect(find.text('Edit Dompet'), findsOneWidget);
+      expect(find.text('Hapus Permanen'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
       // Verify clean Settings footer version text
       await tester.scrollUntilVisible(
-        find.text('DompetQ v1.2.0'),
+        find.text('DompetQ v1.3.0'),
         200,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(find.text('DompetQ v1.2.0'), findsOneWidget);
+      expect(find.text('DompetQ v1.3.0'), findsOneWidget);
       expect(find.textContaining('100% offline'), findsNothing);
 
       // Open quick-input sheet from FAB

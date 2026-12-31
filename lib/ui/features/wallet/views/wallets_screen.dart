@@ -6,11 +6,55 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../data/models/app_models.dart';
 
-class WalletsScreen extends ConsumerWidget {
+class WalletsScreen extends ConsumerStatefulWidget {
   const WalletsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WalletsScreen> createState() => _WalletsScreenState();
+}
+
+class _WalletsScreenState extends ConsumerState<WalletsScreen> {
+  /// Optimistic local ID ordering to prevent a 1-frame snap-back after drag drop.
+  List<String>? _pendingOrderIds;
+
+  List<WalletBalance> _applyOrder(List<WalletBalance> active) {
+    final pending = _pendingOrderIds;
+    if (pending == null || pending.length != active.length) return active;
+
+    final map = {for (final w in active) w.id: w};
+    final ordered = <WalletBalance>[];
+    for (final id in pending) {
+      final wallet = map[id];
+      if (wallet == null) return active;
+      ordered.add(wallet);
+    }
+    return ordered;
+  }
+
+  Future<void> _onReorder(
+    List<WalletBalance> currentActive,
+    int oldIndex,
+    int newIndex,
+  ) async {
+    if (newIndex == oldIndex) return;
+
+    final reordered = [...currentActive];
+    final moved = reordered.removeAt(oldIndex);
+    reordered.insert(newIndex, moved);
+    final newIds = reordered.map((w) => w.id).toList();
+
+    setState(() => _pendingOrderIds = newIds);
+    try {
+      await ref.read(walletRepositoryProvider).reorderWallets(newIds);
+    } finally {
+      if (mounted) {
+        setState(() => _pendingOrderIds = null);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final walletsAsync = ref.watch(allWalletsProvider);
@@ -30,84 +74,144 @@ class WalletsScreen extends ConsumerWidget {
       ),
       body: walletsAsync.when(
         data: (wallets) {
-          final active = wallets.where((w) => !w.isArchived).toList();
+          final activeRaw = wallets.where((w) => !w.isArchived).toList();
+          final active = _applyOrder(activeRaw);
           final archived = wallets.where((w) => w.isArchived).toList();
 
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                child: Text(
-                  'Dompet Aktif (${active.length})',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Dompet Aktif (${active.length})',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Tahan ≡ untuk atur urutan · ★ default masuk',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              ...active.map(
-                (wallet) => Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: _WalletManageTile(wallet: wallet),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverReorderableList(
+                  itemCount: active.length,
+                  onReorderItem: (oldIndex, newIndex) =>
+                      _onReorder(active, oldIndex, newIndex),
+                  proxyDecorator: (child, index, animation) {
+                    return Material(
+                      elevation: 6,
+                      color: Colors.transparent,
+                      borderRadius: BorderRadius.circular(20),
+                      child: child,
+                    );
+                  },
+                  itemBuilder: (context, index) {
+                    final wallet = active[index];
+                    return Padding(
+                      key: ValueKey(wallet.id),
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _CompactWalletCard(
+                        wallet: wallet,
+                        index: index,
+                        onTap: () => _WalletDetailSheet.show(context, wallet),
+                        onToggleDefault: () async {
+                          if (wallet.isDefaultIncome) return;
+                          await ref
+                              .read(walletRepositoryProvider)
+                              .setDefaultIncome(wallet.id);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                persist: false,
+                                duration: const Duration(seconds: 3),
+                                content: Text(
+                                  '${wallet.name} dijadikan default pemasukan',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    );
+                  },
                 ),
               ),
               if (archived.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    'Diarsipkan (${archived.length})',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                ...archived.map(
-                  (wallet) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Card(
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: colorScheme.surfaceContainerLow,
-                          child: Icon(
-                            AppPalette.iconFor(wallet.iconCode),
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        title: Text(wallet.name),
-                        subtitle: Text(
-                          'Saldo: ${CurrencyFormatter.format(wallet.currentBalance)}',
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextButton(
-                              onPressed: () async {
-                                await ref
-                                    .read(walletRepositoryProvider)
-                                    .restoreWallet(wallet.id);
-                              },
-                              child: const Text('Pulihkan'),
-                            ),
-                            IconButton(
-                              tooltip: 'Hapus permanen',
-                              onPressed: () =>
-                                  _confirmDeleteWallet(context, ref, wallet),
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: AppPalette.expense,
-                              ),
-                            ),
-                          ],
-                        ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+                  sliver: SliverToBoxAdapter(
+                    child: Text(
+                      'Diarsipkan (${archived.length})',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
                 ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  sliver: SliverList.separated(
+                    itemCount: archived.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final wallet = archived[index];
+                      return Card(
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: colorScheme.surfaceContainerLow,
+                            child: Icon(
+                              AppPalette.iconFor(wallet.iconCode),
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          title: Text(
+                            wallet.name,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            'Saldo: ${CurrencyFormatter.format(wallet.currentBalance)}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(
+                                onPressed: () async {
+                                  await ref
+                                      .read(walletRepositoryProvider)
+                                      .restoreWallet(wallet.id);
+                                },
+                                child: const Text('Pulihkan'),
+                              ),
+                              IconButton(
+                                tooltip: 'Hapus permanen',
+                                onPressed: () =>
+                                    _confirmDeleteWallet(context, ref, wallet),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  color: AppPalette.expense,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ],
+              const SliverToBoxAdapter(child: SizedBox(height: 104)),
             ],
           );
         },
@@ -118,35 +222,202 @@ class WalletsScreen extends ConsumerWidget {
   }
 }
 
-class _WalletManageTile extends ConsumerWidget {
-  const _WalletManageTile({required this.wallet});
+class _CompactWalletCard extends StatelessWidget {
+  const _CompactWalletCard({
+    required this.wallet,
+    required this.index,
+    required this.onTap,
+    required this.onToggleDefault,
+  });
 
   final WalletBalance wallet;
+  final int index;
+  final VoidCallback onTap;
+  final VoidCallback onToggleDefault;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final color = Color(wallet.colorHex);
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 12, 6, 12),
+          child: Row(
+            children: [
+              ReorderableDragStartListener(
+                index: index,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 8,
+                  ),
+                  child: Icon(
+                    Icons.drag_handle_rounded,
+                    color: colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
+                    size: 20,
+                  ),
+                ),
+              ),
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  AppPalette.iconFor(wallet.iconCode),
+                  color: color,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            wallet.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium,
+                          ),
+                        ),
+                        if (wallet.isDefaultIncome) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colorScheme.primaryContainer,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Default',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${WalletTypes.label(wallet.type)}${wallet.includeInTotal ? '' : ' · Di luar total'}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    CurrencyFormatter.format(wallet.currentBalance),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                      color: wallet.currentBalance < 0
+                          ? AppPalette.expense
+                          : colorScheme.onSurface,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 2),
+              IconButton(
+                tooltip: wallet.isDefaultIncome
+                    ? 'Default pemasukan'
+                    : 'Jadikan default pemasukan',
+                onPressed: onToggleDefault,
+                icon: Icon(
+                  wallet.isDefaultIncome
+                      ? Icons.star_rounded
+                      : Icons.star_outline_rounded,
+                  color: wallet.isDefaultIncome
+                      ? AppPalette.warning
+                      : colorScheme.onSurfaceVariant,
+                  size: 22,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WalletDetailSheet extends ConsumerWidget {
+  const _WalletDetailSheet({required this.wallet});
+
+  final WalletBalance wallet;
+
+  static Future<void> show(BuildContext context, WalletBalance wallet) {
+    return showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _WalletDetailSheet(wallet: wallet),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final color = Color(wallet.colorHex);
+
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Header
             Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 48,
+                  height: 48,
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(15),
                   ),
                   child: Icon(
                     AppPalette.iconFor(wallet.iconCode),
                     color: color,
+                    size: 24,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -154,322 +425,356 @@ class _WalletManageTile extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              wallet.name,
-                              style: theme.textTheme.titleMedium,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (wallet.isDefaultIncome) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colorScheme.primaryContainer,
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                'Default Masuk',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
-                                  color: colorScheme.primary,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 2),
+                      Text(wallet.name, style: theme.textTheme.titleLarge),
                       Text(
-                        '${WalletTypes.label(wallet.type)}${wallet.includeInTotal ? '' : ' · Di luar total'}',
+                        '${WalletTypes.label(wallet.type)}${wallet.isDefaultIncome ? ' · Default Masuk' : ''}${wallet.includeInTotal ? '' : ' · Di luar total'}',
                         style: theme.textTheme.bodySmall,
                       ),
                     ],
                   ),
                 ),
-                Text(
-                  CurrencyFormatter.format(wallet.currentBalance),
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                    color: wallet.currentBalance < 0
-                        ? AppPalette.expense
-                        : colorScheme.onSurface,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
               ],
-            ),
-            const SizedBox(height: 10),
-            Divider(height: 1, color: colorScheme.outlineVariant),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                TextButton.icon(
-                  onPressed: () => _showReconcileDialog(context, ref, wallet),
-                  icon: const Icon(Icons.sync_alt_rounded, size: 16),
-                  label: const Text('Sesuaikan Saldo'),
-                ),
-                TextButton.icon(
-                  onPressed: () =>
-                      _WalletFormSheet.show(context, editing: wallet),
-                  icon: const Icon(Icons.edit_outlined, size: 16),
-                  label: const Text('Edit'),
-                ),
-                if (!wallet.isDefaultIncome)
-                  TextButton.icon(
-                    onPressed: () async {
-                      await ref
-                          .read(walletRepositoryProvider)
-                          .setDefaultIncome(wallet.id);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              '${wallet.name} dijadikan default pemasukan',
-                            ),
-                          ),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.star_outline_rounded, size: 16),
-                    label: const Text('Default Masuk'),
-                  ),
-                TextButton.icon(
-                  onPressed: () => _confirmArchive(context, ref, wallet),
-                  icon: const Icon(
-                    Icons.archive_outlined,
-                    size: 16,
-                    color: AppPalette.warning,
-                  ),
-                  label: const Text(
-                    'Arsip',
-                    style: TextStyle(color: AppPalette.warning),
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () => _confirmDeleteWallet(context, ref, wallet),
-                  icon: const Icon(
-                    Icons.delete_outline_rounded,
-                    size: 16,
-                    color: AppPalette.expense,
-                  ),
-                  label: const Text(
-                    'Hapus',
-                    style: TextStyle(color: AppPalette.expense),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _showReconcileDialog(
-    BuildContext context,
-    WidgetRef ref,
-    WalletBalance wallet,
-  ) async {
-    final controller = TextEditingController(
-      text: CurrencyFormatter.formatPlain(wallet.currentBalance),
-    );
-
-    final target = await showDialog<int>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Sesuaikan Saldo ${wallet.name}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Saldo saat ini di aplikasi: ${CurrencyFormatter.format(wallet.currentBalance)}. Masukkan saldo asli di M-Banking agar otomatis dibuat transaksi penyesuaian.',
-              style: Theme.of(ctx).textTheme.bodySmall,
             ),
             const SizedBox(height: 14),
-            TextField(
-              controller: controller,
-              autofocus: true,
-              keyboardType:
-                  const TextInputType.numberWithOptions(signed: true),
-              inputFormatters: [RupiahInputFormatter(allowNegative: true)],
-              decoration: const InputDecoration(
-                prefixText: 'Rp ',
-                labelText: 'Saldo Asli Saat Ini',
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(14),
               ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(110, 42)),
-            onPressed: () => Navigator.of(ctx).pop(
-              CurrencyFormatter.parseSignedDigits(controller.text),
-            ),
-            child: const Text('Sesuaikan'),
-          ),
-        ],
-      ),
-    );
-
-    controller.dispose();
-    if (target == null) return;
-
-    final txId = await ref.read(walletRepositoryProvider).reconcileBalance(
-          walletId: wallet.id,
-          targetBalance: target,
-        );
-
-    if (context.mounted) {
-      final msg = txId == null
-          ? 'Saldo ${wallet.name} sudah sesuai!'
-          : 'Saldo ${wallet.name} disesuaikan ke ${CurrencyFormatter.format(target)}';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-    }
-  }
-
-  Future<void> _confirmArchive(
-    BuildContext context,
-    WidgetRef ref,
-    WalletBalance wallet,
-  ) async {
-    final activeWallets = ref.read(activeWalletsProvider).value ?? const [];
-    final otherWallets =
-        activeWallets.where((w) => w.id != wallet.id).toList();
-    final hasPositiveBalance =
-        wallet.currentBalance > 0 && otherWallets.isNotEmpty;
-
-    var moveBalance = hasPositiveBalance;
-    String? destinationId = hasPositiveBalance
-        ? (otherWallets.where((w) => w.isDefaultIncome).firstOrNull?.id ??
-            otherWallets.first.id)
-        : null;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final theme = Theme.of(ctx);
-          return AlertDialog(
-            title: Text('Arsipkan ${wallet.name}?'),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Riwayat transaksi lama tetap aman tersimpan, namun ${wallet.name} akan disembunyikan dari daftar aktif.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  if (hasPositiveBalance) ...[
-                    const SizedBox(height: 14),
-                    CheckboxListTile(
-                      value: moveBalance,
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(
-                        'Pindahkan sisa saldo (${CurrencyFormatter.format(wallet.currentBalance)})',
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Saldo Saat Ini', style: theme.textTheme.bodySmall),
+                      const SizedBox(height: 2),
+                      Text(
+                        CurrencyFormatter.format(wallet.currentBalance),
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: wallet.currentBalance < 0
+                              ? AppPalette.expense
+                              : colorScheme.onSurface,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
-                      ),
-                      subtitle: const Text(
-                        'Saldo dompet arsip jadi Rp 0 agar tetap rapi.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      onChanged: (v) =>
-                          setDialogState(() => moveBalance = v ?? false),
-                    ),
-                    if (moveBalance) ...[
-                      const SizedBox(height: 6),
-                      DropdownButtonFormField<String>(
-                        initialValue: destinationId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Pindahkan ke Dompet',
-                          isDense: true,
-                        ),
-                        items: otherWallets
-                            .map(
-                              (w) => DropdownMenuItem(
-                                value: w.id,
-                                child: Text(w.name),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (val) =>
-                            setDialogState(() => destinationId = val),
                       ),
                     ],
-                  ],
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text('Saldo Awal', style: theme.textTheme.bodySmall),
+                      const SizedBox(height: 2),
+                      Text(
+                        CurrencyFormatter.format(wallet.initialBalance),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Batal'),
+            const SizedBox(height: 12),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: Icon(Icons.sync_alt_rounded, color: colorScheme.primary),
+              title: const Text(
+                'Sesuaikan Saldo',
+                style: TextStyle(fontWeight: FontWeight.w600),
               ),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppPalette.warning,
-                  minimumSize: const Size(96, 42),
+              subtitle: const Text('Cocokkan dengan saldo asli di m-banking'),
+              onTap: () {
+                Navigator.of(context).pop();
+                _showReconcileDialog(context, ref, wallet);
+              },
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: Icon(Icons.edit_outlined, color: colorScheme.onSurface),
+              title: const Text(
+                'Edit Dompet',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              subtitle: const Text('Ubah nama, saldo awal, warna, atau ikon'),
+              onTap: () {
+                Navigator.of(context).pop();
+                _WalletFormSheet.show(context, editing: wallet);
+              },
+            ),
+            if (!wallet.isDefaultIncome)
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: const Icon(
+                  Icons.star_outline_rounded,
+                  color: AppPalette.warning,
                 ),
-                onPressed: () => Navigator.of(ctx).pop(true),
-                child: const Text('Arsipkan'),
+                title: const Text(
+                  'Jadikan Default Masuk',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                onTap: () async {
+                  Navigator.of(context).pop();
+                  await ref
+                      .read(walletRepositoryProvider)
+                      .setDefaultIncome(wallet.id);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        persist: false,
+                        duration: const Duration(seconds: 3),
+                        content: Text(
+                          '${wallet.name} dijadikan default pemasukan',
+                        ),
+                      ),
+                    );
+                  }
+                },
               ),
-            ],
-          );
-        },
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: const Icon(
+                Icons.archive_outlined,
+                color: AppPalette.warning,
+              ),
+              title: const Text(
+                'Arsipkan Dompet',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppPalette.warning,
+                ),
+              ),
+              onTap: () {
+                Navigator.of(context).pop();
+                _confirmArchive(context, ref, wallet);
+              },
+            ),
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+              leading: const Icon(
+                Icons.delete_outline_rounded,
+                color: AppPalette.expense,
+              ),
+              title: const Text(
+                'Hapus Permanen',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppPalette.expense,
+                ),
+              ),
+              onTap: () {
+                Navigator.of(context).pop();
+                _confirmDeleteWallet(context, ref, wallet);
+              },
+            ),
+          ],
+        ),
       ),
     );
-    if (confirmed != true || !context.mounted) return;
+  }
+}
 
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final moveTo =
-          (hasPositiveBalance && moveBalance) ? destinationId : null;
-      await ref.read(walletRepositoryProvider).archiveWallet(
-            wallet.id,
-            moveRemainingBalanceToWalletId: moveTo,
-          );
-      messenger.showSnackBar(
-        SnackBar(
-          persist: false,
-          duration: const Duration(seconds: 3),
-          content: Text(
-            moveTo != null
-                ? '${wallet.name} diarsipkan & sisa saldo dipindahkan'
-                : '${wallet.name} diarsipkan',
+Future<void> _showReconcileDialog(
+  BuildContext context,
+  WidgetRef ref,
+  WalletBalance wallet,
+) async {
+  final controller = TextEditingController(
+    text: CurrencyFormatter.formatPlain(wallet.currentBalance),
+  );
+
+  final target = await showDialog<int>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text('Sesuaikan Saldo ${wallet.name}'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Saldo saat ini di aplikasi: ${CurrencyFormatter.format(wallet.currentBalance)}. Masukkan saldo asli di M-Banking agar otomatis dibuat transaksi penyesuaian.',
+            style: Theme.of(ctx).textTheme.bodySmall,
           ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(signed: true),
+            inputFormatters: [RupiahInputFormatter(allowNegative: true)],
+            decoration: const InputDecoration(
+              prefixText: 'Rp ',
+              labelText: 'Saldo Asli Saat Ini',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('Batal'),
         ),
-      );
-    } on StateError catch (e) {
-      messenger.showSnackBar(
-        SnackBar(
-          persist: false,
-          duration: const Duration(seconds: 3),
-          content: Text(e.message),
-          backgroundColor: AppPalette.expense,
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(110, 42)),
+          onPressed: () => Navigator.of(ctx).pop(
+            CurrencyFormatter.parseSignedDigits(controller.text),
+          ),
+          child: const Text('Sesuaikan'),
         ),
+      ],
+    ),
+  );
+
+  controller.dispose();
+  if (target == null) return;
+
+  final txId = await ref.read(walletRepositoryProvider).reconcileBalance(
+        walletId: wallet.id,
+        targetBalance: target,
       );
-    }
+
+  if (context.mounted) {
+    final msg = txId == null
+        ? 'Saldo ${wallet.name} sudah sesuai!'
+        : 'Saldo ${wallet.name} disesuaikan ke ${CurrencyFormatter.format(target)}';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 3),
+        content: Text(msg),
+      ),
+    );
+  }
+}
+
+Future<void> _confirmArchive(
+  BuildContext context,
+  WidgetRef ref,
+  WalletBalance wallet,
+) async {
+  final activeWallets = ref.read(activeWalletsProvider).value ?? const [];
+  final otherWallets = activeWallets.where((w) => w.id != wallet.id).toList();
+  final hasPositiveBalance =
+      wallet.currentBalance > 0 && otherWallets.isNotEmpty;
+
+  var moveBalance = hasPositiveBalance;
+  String? destinationId = hasPositiveBalance
+      ? (otherWallets.where((w) => w.isDefaultIncome).firstOrNull?.id ??
+          otherWallets.first.id)
+      : null;
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) {
+        final theme = Theme.of(ctx);
+        return AlertDialog(
+          title: Text('Arsipkan ${wallet.name}?'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Riwayat transaksi lama tetap aman tersimpan, namun ${wallet.name} akan disembunyikan dari daftar aktif.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+                if (hasPositiveBalance) ...[
+                  const SizedBox(height: 14),
+                  CheckboxListTile(
+                    value: moveBalance,
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(
+                      'Pindahkan sisa saldo (${CurrencyFormatter.format(wallet.currentBalance)})',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: const Text(
+                      'Saldo dompet arsip jadi Rp 0 agar tetap rapi.',
+                      style: TextStyle(fontSize: 12),
+                    ),
+                    onChanged: (v) =>
+                        setDialogState(() => moveBalance = v ?? false),
+                  ),
+                  if (moveBalance) ...[
+                    const SizedBox(height: 6),
+                    DropdownButtonFormField<String>(
+                      initialValue: destinationId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Pindahkan ke Dompet',
+                        isDense: true,
+                      ),
+                      items: otherWallets
+                          .map(
+                            (w) => DropdownMenuItem(
+                              value: w.id,
+                              child: Text(w.name),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (val) =>
+                          setDialogState(() => destinationId = val),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppPalette.warning,
+                minimumSize: const Size(96, 42),
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Arsipkan'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final moveTo = (hasPositiveBalance && moveBalance) ? destinationId : null;
+    await ref.read(walletRepositoryProvider).archiveWallet(
+          wallet.id,
+          moveRemainingBalanceToWalletId: moveTo,
+        );
+    messenger.showSnackBar(
+      SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 3),
+        content: Text(
+          moveTo != null
+              ? '${wallet.name} diarsipkan & sisa saldo dipindahkan'
+              : '${wallet.name} diarsipkan',
+        ),
+      ),
+    );
+  } on StateError catch (e) {
+    messenger.showSnackBar(
+      SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 3),
+        content: Text(e.message),
+        backgroundColor: AppPalette.expense,
+      ),
+    );
   }
 }
 
@@ -771,6 +1076,8 @@ class _WalletFormSheetState extends ConsumerState<_WalletFormSheet> {
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
+          persist: false,
+          duration: Duration(seconds: 3),
           content: Text('Nama dompet / bank wajib diisi'),
           backgroundColor: AppPalette.expense,
         ),

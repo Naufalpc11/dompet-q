@@ -11,6 +11,7 @@ class WalletBalance {
     required this.isDefaultIncome,
     required this.includeInTotal,
     required this.isArchived,
+    required this.sortOrder,
     required this.createdAt,
   });
 
@@ -24,6 +25,7 @@ class WalletBalance {
   final bool isDefaultIncome;
   final bool includeInTotal;
   final bool isArchived;
+  final int sortOrder;
   final int createdAt;
 }
 

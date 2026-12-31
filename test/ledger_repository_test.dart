@@ -362,4 +362,49 @@ void main() {
       throwsA(isA<FormatException>()),
     );
   });
+
+  test('reorderWallets persists custom order independently of default income',
+      () async {
+    final danaId = await walletRepo.createWallet(
+      name: 'DANA',
+      type: WalletTypes.ewallet,
+      initialBalance: 16363,
+      colorHex: 0xFF0284C7,
+      iconCode: 'smartphone',
+    );
+
+    // Initial order: BNI (0), BCA (1), DANA (2)
+    var wallets = await walletRepo.watchWallets().first;
+    expect(wallets.map((w) => w.name).toList(), ['BNI', 'BCA', 'DANA']);
+
+    // Reorder to: BNI, DANA, BCA
+    await walletRepo.reorderWallets([
+      SeedIds.walletBni,
+      danaId,
+      SeedIds.walletBca,
+    ]);
+    wallets = await walletRepo.watchWallets().first;
+    expect(wallets.map((w) => w.name).toList(), ['BNI', 'DANA', 'BCA']);
+
+    // Changing default income must NOT jump the wallet out of custom order.
+    await walletRepo.setDefaultIncome(SeedIds.walletBca);
+    wallets = await walletRepo.watchWallets().first;
+    expect(wallets.map((w) => w.name).toList(), ['BNI', 'DANA', 'BCA']);
+    expect(
+      wallets.firstWhere((w) => w.id == SeedIds.walletBca).isDefaultIncome,
+      isTrue,
+    );
+
+    // Backup & restore keeps custom order
+    final backupJson = await backupService.buildJsonBackup();
+    final preview = backupService.parseAndValidate(backupJson);
+    await walletRepo.reorderWallets([
+      SeedIds.walletBca,
+      SeedIds.walletBni,
+      danaId,
+    ]);
+    await backupService.restoreBackup(preview);
+    wallets = await walletRepo.watchWallets().first;
+    expect(wallets.map((w) => w.name).toList(), ['BNI', 'DANA', 'BCA']);
+  });
 }

@@ -118,6 +118,18 @@ class $WalletsTable extends Wallets with TableInfo<$WalletsTable, Wallet> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _sortOrderMeta = const VerificationMeta(
+    'sortOrder',
+  );
+  @override
+  late final GeneratedColumn<int> sortOrder = GeneratedColumn<int>(
+    'sort_order',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -140,6 +152,7 @@ class $WalletsTable extends Wallets with TableInfo<$WalletsTable, Wallet> {
     isDefaultIncome,
     includeInTotal,
     isArchived,
+    sortOrder,
     createdAt,
   ];
   @override
@@ -224,6 +237,12 @@ class $WalletsTable extends Wallets with TableInfo<$WalletsTable, Wallet> {
         isArchived.isAcceptableOrUnknown(data['is_archived']!, _isArchivedMeta),
       );
     }
+    if (data.containsKey('sort_order')) {
+      context.handle(
+        _sortOrderMeta,
+        sortOrder.isAcceptableOrUnknown(data['sort_order']!, _sortOrderMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -277,6 +296,10 @@ class $WalletsTable extends Wallets with TableInfo<$WalletsTable, Wallet> {
         DriftSqlType.bool,
         data['${effectivePrefix}is_archived'],
       )!,
+      sortOrder: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_order'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_at'],
@@ -300,6 +323,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
   final bool isDefaultIncome;
   final bool includeInTotal;
   final bool isArchived;
+  final int sortOrder;
   final int createdAt;
   const Wallet({
     required this.id,
@@ -311,6 +335,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
     required this.isDefaultIncome,
     required this.includeInTotal,
     required this.isArchived,
+    required this.sortOrder,
     required this.createdAt,
   });
   @override
@@ -325,6 +350,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
     map['is_default_income'] = Variable<bool>(isDefaultIncome);
     map['include_in_total'] = Variable<bool>(includeInTotal);
     map['is_archived'] = Variable<bool>(isArchived);
+    map['sort_order'] = Variable<int>(sortOrder);
     map['created_at'] = Variable<int>(createdAt);
     return map;
   }
@@ -340,6 +366,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
       isDefaultIncome: Value(isDefaultIncome),
       includeInTotal: Value(includeInTotal),
       isArchived: Value(isArchived),
+      sortOrder: Value(sortOrder),
       createdAt: Value(createdAt),
     );
   }
@@ -359,6 +386,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
       isDefaultIncome: serializer.fromJson<bool>(json['isDefaultIncome']),
       includeInTotal: serializer.fromJson<bool>(json['includeInTotal']),
       isArchived: serializer.fromJson<bool>(json['isArchived']),
+      sortOrder: serializer.fromJson<int>(json['sortOrder']),
       createdAt: serializer.fromJson<int>(json['createdAt']),
     );
   }
@@ -375,6 +403,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
       'isDefaultIncome': serializer.toJson<bool>(isDefaultIncome),
       'includeInTotal': serializer.toJson<bool>(includeInTotal),
       'isArchived': serializer.toJson<bool>(isArchived),
+      'sortOrder': serializer.toJson<int>(sortOrder),
       'createdAt': serializer.toJson<int>(createdAt),
     };
   }
@@ -389,6 +418,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
     bool? isDefaultIncome,
     bool? includeInTotal,
     bool? isArchived,
+    int? sortOrder,
     int? createdAt,
   }) => Wallet(
     id: id ?? this.id,
@@ -400,6 +430,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
     isDefaultIncome: isDefaultIncome ?? this.isDefaultIncome,
     includeInTotal: includeInTotal ?? this.includeInTotal,
     isArchived: isArchived ?? this.isArchived,
+    sortOrder: sortOrder ?? this.sortOrder,
     createdAt: createdAt ?? this.createdAt,
   );
   Wallet copyWithCompanion(WalletsCompanion data) {
@@ -421,6 +452,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
       isArchived: data.isArchived.present
           ? data.isArchived.value
           : this.isArchived,
+      sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
     );
   }
@@ -437,6 +469,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
           ..write('isDefaultIncome: $isDefaultIncome, ')
           ..write('includeInTotal: $includeInTotal, ')
           ..write('isArchived: $isArchived, ')
+          ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
         .toString();
@@ -453,6 +486,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
     isDefaultIncome,
     includeInTotal,
     isArchived,
+    sortOrder,
     createdAt,
   );
   @override
@@ -468,6 +502,7 @@ class Wallet extends DataClass implements Insertable<Wallet> {
           other.isDefaultIncome == this.isDefaultIncome &&
           other.includeInTotal == this.includeInTotal &&
           other.isArchived == this.isArchived &&
+          other.sortOrder == this.sortOrder &&
           other.createdAt == this.createdAt);
 }
 
@@ -481,6 +516,7 @@ class WalletsCompanion extends UpdateCompanion<Wallet> {
   final Value<bool> isDefaultIncome;
   final Value<bool> includeInTotal;
   final Value<bool> isArchived;
+  final Value<int> sortOrder;
   final Value<int> createdAt;
   final Value<int> rowid;
   const WalletsCompanion({
@@ -493,6 +529,7 @@ class WalletsCompanion extends UpdateCompanion<Wallet> {
     this.isDefaultIncome = const Value.absent(),
     this.includeInTotal = const Value.absent(),
     this.isArchived = const Value.absent(),
+    this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -506,6 +543,7 @@ class WalletsCompanion extends UpdateCompanion<Wallet> {
     this.isDefaultIncome = const Value.absent(),
     this.includeInTotal = const Value.absent(),
     this.isArchived = const Value.absent(),
+    this.sortOrder = const Value.absent(),
     required int createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
@@ -524,6 +562,7 @@ class WalletsCompanion extends UpdateCompanion<Wallet> {
     Expression<bool>? isDefaultIncome,
     Expression<bool>? includeInTotal,
     Expression<bool>? isArchived,
+    Expression<int>? sortOrder,
     Expression<int>? createdAt,
     Expression<int>? rowid,
   }) {
@@ -537,6 +576,7 @@ class WalletsCompanion extends UpdateCompanion<Wallet> {
       if (isDefaultIncome != null) 'is_default_income': isDefaultIncome,
       if (includeInTotal != null) 'include_in_total': includeInTotal,
       if (isArchived != null) 'is_archived': isArchived,
+      if (sortOrder != null) 'sort_order': sortOrder,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -552,6 +592,7 @@ class WalletsCompanion extends UpdateCompanion<Wallet> {
     Value<bool>? isDefaultIncome,
     Value<bool>? includeInTotal,
     Value<bool>? isArchived,
+    Value<int>? sortOrder,
     Value<int>? createdAt,
     Value<int>? rowid,
   }) {
@@ -565,6 +606,7 @@ class WalletsCompanion extends UpdateCompanion<Wallet> {
       isDefaultIncome: isDefaultIncome ?? this.isDefaultIncome,
       includeInTotal: includeInTotal ?? this.includeInTotal,
       isArchived: isArchived ?? this.isArchived,
+      sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
     );
@@ -600,6 +642,9 @@ class WalletsCompanion extends UpdateCompanion<Wallet> {
     if (isArchived.present) {
       map['is_archived'] = Variable<bool>(isArchived.value);
     }
+    if (sortOrder.present) {
+      map['sort_order'] = Variable<int>(sortOrder.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<int>(createdAt.value);
     }
@@ -621,6 +666,7 @@ class WalletsCompanion extends UpdateCompanion<Wallet> {
           ..write('isDefaultIncome: $isDefaultIncome, ')
           ..write('includeInTotal: $includeInTotal, ')
           ..write('isArchived: $isArchived, ')
+          ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -1737,6 +1783,7 @@ typedef $$WalletsTableCreateCompanionBuilder = WalletsCompanion Function({
   Value<bool> isDefaultIncome,
   Value<bool> includeInTotal,
   Value<bool> isArchived,
+  Value<int> sortOrder,
   required int createdAt,
   Value<int> rowid,
 });
@@ -1750,6 +1797,7 @@ typedef $$WalletsTableUpdateCompanionBuilder = WalletsCompanion Function({
   Value<bool> isDefaultIncome,
   Value<bool> includeInTotal,
   Value<bool> isArchived,
+  Value<int> sortOrder,
   Value<int> createdAt,
   Value<int> rowid,
 });
@@ -1805,6 +1853,11 @@ class $$WalletsTableFilterComposer
 
   ColumnFilters<bool> get isArchived => $composableBuilder(
     column: $table.isArchived,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -1868,6 +1921,11 @@ class $$WalletsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get sortOrder => $composableBuilder(
+    column: $table.sortOrder,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -1918,6 +1976,9 @@ class $$WalletsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get sortOrder =>
+      $composableBuilder(column: $table.sortOrder, builder: (column) => column);
+
   GeneratedColumn<int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 }
@@ -1959,6 +2020,7 @@ class $$WalletsTableTableManager
                 Value<bool> isDefaultIncome = const Value.absent(),
                 Value<bool> includeInTotal = const Value.absent(),
                 Value<bool> isArchived = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
                 Value<int> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => WalletsCompanion(
@@ -1971,6 +2033,7 @@ class $$WalletsTableTableManager
                 isDefaultIncome: isDefaultIncome,
                 includeInTotal: includeInTotal,
                 isArchived: isArchived,
+                sortOrder: sortOrder,
                 createdAt: createdAt,
                 rowid: rowid,
               ),
@@ -1985,6 +2048,7 @@ class $$WalletsTableTableManager
                 Value<bool> isDefaultIncome = const Value.absent(),
                 Value<bool> includeInTotal = const Value.absent(),
                 Value<bool> isArchived = const Value.absent(),
+                Value<int> sortOrder = const Value.absent(),
                 required int createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => WalletsCompanion.insert(
@@ -1997,6 +2061,7 @@ class $$WalletsTableTableManager
                 isDefaultIncome: isDefaultIncome,
                 includeInTotal: includeInTotal,
                 isArchived: isArchived,
+                sortOrder: sortOrder,
                 createdAt: createdAt,
                 rowid: rowid,
               ),

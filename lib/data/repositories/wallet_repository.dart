@@ -22,6 +22,7 @@ class WalletRepository {
       w.is_default_income,
       w.include_in_total,
       w.is_archived,
+      w.sort_order,
       w.created_at,
       w.initial_balance + COALESCE(ledger.net_delta, 0) AS current_balance
     FROM wallets w
@@ -51,7 +52,7 @@ class WalletRepository {
     final sql = '''
       $_balanceQuery
       $whereClause
-      ORDER BY w.is_archived ASC, w.is_default_income DESC, w.created_at ASC
+      ORDER BY w.is_archived ASC, w.sort_order ASC, w.created_at ASC
     ''';
 
     return _db
@@ -94,6 +95,11 @@ class WalletRepository {
     final now = DateTime.now().millisecondsSinceEpoch;
 
     await _db.transaction(() async {
+      final maxRow = await _db.customSelect(
+        'SELECT COALESCE(MAX(sort_order), -1) AS max_order FROM wallets',
+      ).getSingle();
+      final nextOrder = maxRow.read<int>('max_order') + 1;
+
       if (isDefaultIncome) {
         await _db.update(_db.wallets).write(
               const WalletsCompanion(isDefaultIncome: Value(false)),
@@ -111,6 +117,7 @@ class WalletRepository {
               isDefaultIncome: Value(isDefaultIncome),
               includeInTotal: Value(includeInTotal),
               isArchived: const Value(false),
+              sortOrder: Value(nextOrder),
               createdAt: now,
             ),
           );
@@ -162,6 +169,19 @@ class WalletRepository {
           );
       await (_db.update(_db.wallets)..where((w) => w.id.equals(walletId)))
           .write(const WalletsCompanion(isDefaultIncome: Value(true)));
+    });
+  }
+
+  /// Persists custom display order across Dashboard, Manage Wallets, Input Sheet,
+  /// and History filter dropdowns.
+  Future<void> reorderWallets(List<String> orderedWalletIds) async {
+    if (orderedWalletIds.isEmpty) return;
+    await _db.transaction(() async {
+      for (var i = 0; i < orderedWalletIds.length; i++) {
+        await (_db.update(_db.wallets)
+              ..where((w) => w.id.equals(orderedWalletIds[i])))
+            .write(WalletsCompanion(sortOrder: Value(i)));
+      }
     });
   }
 
@@ -496,6 +516,7 @@ class WalletRepository {
       isDefaultIncome: row.read<bool>('is_default_income'),
       includeInTotal: row.read<bool>('include_in_total'),
       isArchived: row.read<bool>('is_archived'),
+      sortOrder: row.read<int>('sort_order'),
       createdAt: row.read<int>('created_at'),
     );
   }

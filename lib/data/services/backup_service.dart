@@ -49,6 +49,7 @@ class BackupService {
               'isDefaultIncome': w.isDefaultIncome,
               'includeInTotal': w.includeInTotal,
               'isArchived': w.isArchived,
+              'sortOrder': w.sortOrder,
               'createdAt': w.createdAt,
             },
           )
@@ -268,8 +269,9 @@ class BackupService {
       await _db.batch((batch) {
         batch.insertAll(
           _db.wallets,
-          walletsRaw.map(
-            (w) => WalletsCompanion.insert(
+          List.generate(walletsRaw.length, (index) {
+            final w = walletsRaw[index];
+            return WalletsCompanion.insert(
               id: w['id'] as String,
               name: w['name'] as String,
               type: w['type'] as String? ?? WalletTypes.bank,
@@ -279,10 +281,11 @@ class BackupService {
               isDefaultIncome: Value(w['isDefaultIncome'] as bool? ?? false),
               includeInTotal: Value(w['includeInTotal'] as bool? ?? true),
               isArchived: Value(w['isArchived'] as bool? ?? false),
+              sortOrder: Value(w['sortOrder'] as int? ?? index),
               createdAt: w['createdAt'] as int? ??
                   DateTime.now().millisecondsSinceEpoch,
-            ),
-          ),
+            );
+          }),
         );
 
         batch.insertAll(

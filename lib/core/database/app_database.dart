@@ -18,6 +18,7 @@ class Wallets extends Table {
   BoolColumn get includeInTotal =>
       boolean().withDefault(const Constant(true))();
   BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
+  IntColumn get sortOrder => integer().withDefault(const Constant(0))();
   IntColumn get createdAt => integer()();
 
   @override
@@ -62,7 +63,7 @@ class AppDatabase extends _$AppDatabase {
       : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   static QueryExecutor _openConnection() {
     return driftDatabase(
@@ -76,6 +77,22 @@ class AppDatabase extends _$AppDatabase {
         onCreate: (m) async {
           await m.createAll();
           await _seedInitialData();
+        },
+        onUpgrade: (m, from, to) async {
+          if (from < 2) {
+            await m.addColumn(wallets, wallets.sortOrder);
+            // Backfill sort_order sequentially matching the legacy order.
+            final existing = await customSelect(
+              'SELECT id FROM wallets ORDER BY is_archived ASC, is_default_income DESC, created_at ASC',
+            ).get();
+            for (var i = 0; i < existing.length; i++) {
+              final id = existing[i].read<String>('id');
+              await customStatement(
+                'UPDATE wallets SET sort_order = ? WHERE id = ?',
+                [i, id],
+              );
+            }
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');
@@ -115,6 +132,7 @@ class AppDatabase extends _$AppDatabase {
           isDefaultIncome: const Value(true),
           includeInTotal: const Value(true),
           isArchived: const Value(false),
+          sortOrder: const Value(0),
           createdAt: now,
         ),
         WalletsCompanion.insert(
@@ -127,6 +145,7 @@ class AppDatabase extends _$AppDatabase {
           isDefaultIncome: const Value(false),
           includeInTotal: const Value(true),
           isArchived: const Value(false),
+          sortOrder: const Value(1),
           createdAt: now + 1,
         ),
       ]);

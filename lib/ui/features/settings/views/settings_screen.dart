@@ -432,7 +432,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const SizedBox(height: 22),
               Center(
                 child: Text(
-                  'DompetQ v1.2.0',
+                  'DompetQ v1.3.0',
                   style: theme.textTheme.bodySmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
