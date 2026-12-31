@@ -48,15 +48,17 @@ flutter {
     source = "../.."
 }
 
-// Keep Flutter's default app-release.apk untouched so CLI tooling works,
-// and automatically emit a friendly dompetQ-release.apk copy beside it.
+// Copy directly from Gradle's fresh release output (outputs/apk/release/)
+// because Flutter populates build/app/outputs/flutter-apk/ only AFTER
+// assembleRelease finishes.
 tasks.matching { it.name == "assembleRelease" }.configureEach {
     doLast {
-        val apkDir = rootProject.projectDir.parentFile.resolve("build/app/outputs/flutter-apk")
-        val sourceApk = apkDir.resolve("app-release.apk")
-        val targetApk = apkDir.resolve("dompetQ-release.apk")
-        if (sourceApk.exists()) {
-            sourceApk.copyTo(targetApk, overwrite = true)
+        val gradleApk = layout.buildDirectory.file("outputs/apk/release/app-release.apk").get().asFile
+        val flutterApkDir = rootProject.projectDir.parentFile.resolve("build/app/outputs/flutter-apk")
+        val targetApk = flutterApkDir.resolve("dompetQ-release.apk")
+        if (gradleApk.exists()) {
+            flutterApkDir.mkdirs()
+            gradleApk.copyTo(targetApk, overwrite = true)
             println("Copied release APK to: ${targetApk.absolutePath}")
         }
     }
