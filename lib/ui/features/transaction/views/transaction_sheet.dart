@@ -54,6 +54,8 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
   String? _walletId;
   String? _toWalletId;
   String? _categoryId;
+  String? _amountError;
+  String? _walletError;
   bool _hasAdminFee = false;
   bool _isSaving = false;
   bool _initializedDefaults = false;
@@ -120,6 +122,7 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
     if (_type == nextType) return;
     setState(() {
       _type = nextType;
+      _walletError = null;
       if (!_isEditing && wallets.isNotEmpty) {
         final prefs = ref.read(appPreferencesProvider);
         if (nextType == TransactionTypes.income) {
@@ -158,6 +161,7 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
     _amountController.selection = TextSelection.collapsed(
       offset: _amountController.text.length,
     );
+    if (_amountError != null) setState(() => _amountError = null);
   }
 
   Future<void> _pickDateTime() async {
@@ -250,23 +254,28 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
 
     final amount = CurrencyFormatter.parseDigits(_amountController.text);
     if (amount <= 0) {
-      _showInlineError('Masukkan nominal lebih dari Rp 0.');
+      setState(() => _amountError = 'Masukkan nominal lebih dari Rp 0');
       return;
     }
 
     final walletId = _walletId;
     if (walletId == null) {
-      _showInlineError('Pilih dompet terlebih dahulu.');
+      setState(() => _walletError = 'Pilih dompet terlebih dahulu');
       return;
     }
 
     final isTransfer = _type == TransactionTypes.transfer;
     if (isTransfer) {
       if (_toWalletId == null || _toWalletId == walletId) {
-        _showInlineError('Pilih dompet tujuan yang berbeda.');
+        setState(() => _walletError = 'Pilih dompet tujuan yang berbeda');
         return;
       }
     }
+
+    setState(() {
+      _amountError = null;
+      _walletError = null;
+    });
 
     final adminFee = (isTransfer && !_isEditing && _hasAdminFee)
         ? CurrencyFormatter.parseDigits(_adminFeeController.text)
@@ -512,6 +521,9 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
               autofocus: !_isEditing,
               keyboardType: TextInputType.number,
               inputFormatters: [RupiahInputFormatter()],
+              onChanged: (_) {
+                if (_amountError != null) setState(() => _amountError = null);
+              },
               style: TextStyle(
                 fontSize: 28,
                 fontWeight: FontWeight.w800,
@@ -520,6 +532,7 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
               ),
               decoration: InputDecoration(
                 prefixText: 'Rp ',
+                errorText: _amountError,
                 prefixStyle: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
@@ -697,13 +710,26 @@ class _TransactionSheetState extends ConsumerState<TransactionSheet> {
                   ),
               ],
             ],
+            if (_walletError != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _walletError!,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppPalette.expense,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             // Note field
             TextField(
               controller: _noteController,
+              maxLength: 120,
               textCapitalization: TextCapitalization.sentences,
               decoration: InputDecoration(
                 labelText: 'Catatan',
+                counterText: '',
                 hintText: _type == TransactionTypes.income
                     ? 'mis. Gaji bulanan, uang saku'
                     : _type == TransactionTypes.transfer

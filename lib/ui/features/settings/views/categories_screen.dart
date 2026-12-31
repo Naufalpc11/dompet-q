@@ -67,21 +67,34 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                 return ListView(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
                   children: [
-                    Card(
-                      child: Column(
-                        children: [
-                          for (var i = 0; i < active.length; i++) ...[
-                            _categoryTile(context, active[i]),
-                            if (i < active.length - 1)
-                              Divider(
-                                height: 1,
-                                indent: 64,
-                                color: theme.colorScheme.outlineVariant,
-                              ),
+                    if (active.isEmpty)
+                      Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Center(
+                            child: Text(
+                              'Belum ada kategori aktif',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      Card(
+                        child: Column(
+                          children: [
+                            for (var i = 0; i < active.length; i++) ...[
+                              _categoryTile(context, active[i]),
+                              if (i < active.length - 1)
+                                Divider(
+                                  height: 1,
+                                  indent: 64,
+                                  color: theme.colorScheme.outlineVariant,
+                                ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
                     if (archived.isNotEmpty) ...[
                       const SizedBox(height: 16),
                       Padding(
@@ -165,11 +178,88 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   ? Icons.unarchive_outlined
                   : Icons.archive_outlined,
               size: 20,
+              color: cat.isArchived ? null : AppPalette.warning,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Hapus permanen',
+            onPressed: () => _confirmDeleteCategory(context, cat),
+            icon: const Icon(
+              Icons.delete_outline_rounded,
+              size: 20,
+              color: AppPalette.expense,
             ),
           ),
         ],
       ),
     );
+  }
+
+  Future<void> _confirmDeleteCategory(
+    BuildContext context,
+    CategoryModel cat,
+  ) async {
+    final repo = ref.read(categoryRepositoryProvider);
+    final txCount = await repo.countTransactionsForCategory(cat.id);
+    if (!context.mounted) return;
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Hapus "${cat.name}"?'),
+        content: Text(
+          txCount == 0
+              ? 'Kategori ini belum dipakai transaksi dan akan dihapus permanen.'
+              : 'Kategori ini dipakai oleh $txCount transaksi. Jika dihapus permanen, transaksi dan saldo tetap aman (label kategori pada transaksi tersebut dikosongkan).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Batal'),
+          ),
+          if (txCount > 0 && !cat.isArchived)
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop('archive'),
+              child: const Text('Arsipkan Saja'),
+            ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppPalette.expense,
+              minimumSize: const Size(100, 42),
+            ),
+            onPressed: () => Navigator.of(ctx).pop('delete'),
+            child: Text(txCount > 0 ? 'Hapus Permanen' : 'Hapus'),
+          ),
+        ],
+      ),
+    );
+
+    if (action == null || action == 'cancel' || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+
+    if (action == 'archive') {
+      await repo.setArchived(cat.id, archived: true);
+      messenger.showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 3),
+          content: Text('Kategori "${cat.name}" diarsipkan'),
+        ),
+      );
+    } else {
+      await repo.deleteCategoryPermanently(cat.id);
+      messenger.showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 3),
+          content: Text(
+            txCount > 0
+                ? 'Kategori "${cat.name}" dihapus · transaksi tetap aman'
+                : 'Kategori "${cat.name}" dihapus permanen',
+          ),
+        ),
+      );
+    }
   }
 }
 
@@ -207,6 +297,7 @@ class _CategoryFormSheetState extends ConsumerState<_CategoryFormSheet> {
   late final TextEditingController _nameController;
   late String _iconCode;
   late int _colorHex;
+  String? _nameError;
   bool _saving = false;
 
   @override
@@ -226,16 +317,14 @@ class _CategoryFormSheetState extends ConsumerState<_CategoryFormSheet> {
   Future<void> _submit() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Nama kategori wajib diisi'),
-          backgroundColor: AppPalette.expense,
-        ),
-      );
+      setState(() => _nameError = 'Nama kategori wajib diisi');
       return;
     }
 
-    setState(() => _saving = true);
+    setState(() {
+      _nameError = null;
+      _saving = true;
+    });
     final repo = ref.read(categoryRepositoryProvider);
     try {
       if (widget.editing != null) {
@@ -254,6 +343,8 @@ class _CategoryFormSheetState extends ConsumerState<_CategoryFormSheet> {
         );
       }
       if (mounted) Navigator.of(context).pop();
+    } on StateError catch (e) {
+      if (mounted) setState(() => _nameError = e.message);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -279,10 +370,16 @@ class _CategoryFormSheetState extends ConsumerState<_CategoryFormSheet> {
             const SizedBox(height: 16),
             TextField(
               controller: _nameController,
+              maxLength: 40,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
                 labelText: 'Nama Kategori',
                 hintText: 'mis. Parkir, Paket Data',
+                errorText: _nameError,
+                counterText: '',
               ),
             ),
             const SizedBox(height: 14),

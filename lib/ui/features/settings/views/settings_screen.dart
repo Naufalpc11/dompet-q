@@ -22,7 +22,14 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final ScrollController _scrollController = ScrollController();
   bool _isBusy = false;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
 
   Future<void> _exportJson() async {
     if (_isBusy) return;
@@ -205,6 +212,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<TabResetEvent>(tabResetProvider, (_, event) {
+      if (event.tabIndex == 2 && _scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
+    });
+
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final dailyBudget = ref.watch(
@@ -234,6 +247,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       body: Stack(
         children: [
           ListView(
+            controller: _scrollController,
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
             children: [
               _sectionTitle(theme, 'Dompet & Keuangan'),
@@ -432,7 +446,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               const SizedBox(height: 22),
               Center(
                 child: Text(
-                  'DompetQ v1.3.0',
+                  'DompetQ v1.4.0',
                   style: theme.textTheme.bodySmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),

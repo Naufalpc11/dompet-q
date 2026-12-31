@@ -11,11 +11,37 @@ import '../../../core/widgets/budget_dialog.dart';
 import '../../../core/widgets/transaction_tile.dart';
 import '../../transaction/views/transaction_sheet.dart';
 
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  final ScrollController _scrollController = ScrollController();
+  final ScrollController _walletsScrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    _walletsScrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<TabResetEvent>(tabResetProvider, (_, event) {
+      if (event.tabIndex == 0) {
+        if (_scrollController.hasClients) {
+          _scrollController.jumpTo(0);
+        }
+        if (_walletsScrollController.hasClients) {
+          _walletsScrollController.jumpTo(0);
+        }
+      }
+    });
+
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -35,6 +61,7 @@ class DashboardScreen extends ConsumerWidget {
     return Scaffold(
       body: SafeArea(
         child: CustomScrollView(
+          controller: _scrollController,
           slivers: [
             SliverPadding(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
@@ -137,6 +164,7 @@ class DashboardScreen extends ConsumerWidget {
                 child: walletsAsync.when(
                   data: (wallets) {
                     return ListView.builder(
+                      controller: _walletsScrollController,
                       padding: const EdgeInsets.only(left: 20, right: 8),
                       scrollDirection: Axis.horizontal,
                       itemExtent: 180,

@@ -117,12 +117,26 @@ void main() {
 
       // Verify clean Settings footer version text
       await tester.scrollUntilVisible(
-        find.text('DompetQ v1.3.0'),
+        find.text('DompetQ v1.4.0'),
         200,
         scrollable: find.byType(Scrollable).last,
       );
-      expect(find.text('DompetQ v1.3.0'), findsOneWidget);
+      expect(find.text('DompetQ v1.4.0'), findsOneWidget);
       expect(find.textContaining('100% offline'), findsNothing);
+
+      // Switching away and back resets Settings scroll position to the top
+      await tester.tap(find.text('Beranda'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pengaturan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kelola Dompet & Bank'), findsOneWidget);
+
+      // Categories screen includes delete button on each category
+      await tester.tap(find.text('Kelola Kategori'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Hapus permanen'), findsWidgets);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
 
       // Open quick-input sheet from FAB
       await tester.tap(find.text('Catat'));

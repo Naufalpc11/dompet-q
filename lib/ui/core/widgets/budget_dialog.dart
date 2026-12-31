@@ -78,7 +78,13 @@ Future<void> showDailyBudgetDialog(BuildContext context, WidgetRef ref) async {
       final msg = result == 0
           ? 'Budget jajan harian dinonaktifkan'
           : 'Budget harian diatur ke ${CurrencyFormatter.format(result)}';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 3),
+          content: Text(msg),
+        ),
+      );
     }
   }
 }

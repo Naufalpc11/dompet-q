@@ -33,6 +33,21 @@ class CategoryRepository {
     return query.watch().map((rows) => rows.map(_mapRow).toList());
   }
 
+  Future<bool> existsByName({
+    required String name,
+    required String type,
+    String? excludeId,
+  }) async {
+    final normalized = name.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    final rows = await (_db.select(_db.categories)
+          ..where((c) => c.type.equals(type)))
+        .get();
+    return rows.any(
+      (c) => c.id != excludeId && c.name.trim().toLowerCase() == normalized,
+    );
+  }
+
   Future<String> createCategory({
     required String name,
     required String type,
@@ -42,6 +57,9 @@ class CategoryRepository {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       throw ArgumentError('Nama kategori tidak boleh kosong.');
+    }
+    if (await existsByName(name: trimmed, type: type)) {
+      throw StateError('Kategori "$trimmed" sudah ada.');
     }
 
     final id = _uuid.v4();
@@ -68,6 +86,13 @@ class CategoryRepository {
     if (trimmed.isEmpty) {
       throw ArgumentError('Nama kategori tidak boleh kosong.');
     }
+    final existing = await (_db.select(_db.categories)
+          ..where((c) => c.id.equals(id)))
+        .getSingleOrNull();
+    if (existing != null &&
+        await existsByName(name: trimmed, type: existing.type, excludeId: id)) {
+      throw StateError('Kategori "$trimmed" sudah ada.');
+    }
 
     await (_db.update(_db.categories)..where((c) => c.id.equals(id))).write(
       CategoriesCompanion(
@@ -82,6 +107,29 @@ class CategoryRepository {
     await (_db.update(_db.categories)..where((c) => c.id.equals(id))).write(
       CategoriesCompanion(isArchived: Value(archived)),
     );
+  }
+
+  /// Counts all transactions referencing [categoryId] (including soft-deleted rows).
+  Future<int> countTransactionsForCategory(String categoryId) async {
+    final row = await _db.customSelect(
+      'SELECT COUNT(*) AS cnt FROM transactions WHERE category_id = ?',
+      variables: [Variable.withString(categoryId)],
+      readsFrom: {_db.transactions},
+    ).getSingle();
+    return row.read<int>('cnt');
+  }
+
+  /// Permanently deletes a category without deleting any transactions or
+  /// affecting wallet balances. Transactions using this category simply have
+  /// their `category_id` set to `NULL` atomically.
+  Future<void> deleteCategoryPermanently(String categoryId) async {
+    await _db.transaction(() async {
+      await (_db.update(_db.transactions)
+            ..where((t) => t.categoryId.equals(categoryId)))
+          .write(const TransactionsCompanion(categoryId: Value(null)));
+      await (_db.delete(_db.categories)..where((c) => c.id.equals(categoryId)))
+          .go();
+    });
   }
 
   CategoryModel _mapRow(Category row) {

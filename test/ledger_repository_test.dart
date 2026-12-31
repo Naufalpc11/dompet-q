@@ -1,6 +1,7 @@
 import 'package:dompetq/core/constants/app_constants.dart';
 import 'package:dompetq/core/database/app_database.dart';
 import 'package:dompetq/core/utils/date_utils.dart';
+import 'package:dompetq/data/repositories/category_repository.dart';
 import 'package:dompetq/data/repositories/preferences_repository.dart';
 import 'package:dompetq/data/repositories/transaction_repository.dart';
 import 'package:dompetq/data/repositories/wallet_repository.dart';
@@ -12,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   late AppDatabase db;
   late WalletRepository walletRepo;
+  late CategoryRepository categoryRepo;
   late TransactionRepository txRepo;
   late PreferencesRepository prefsRepo;
   late BackupService backupService;
@@ -22,6 +24,7 @@ void main() {
 
     db = AppDatabase(NativeDatabase.memory());
     walletRepo = WalletRepository(db);
+    categoryRepo = CategoryRepository(db);
     txRepo = TransactionRepository(db);
     prefsRepo = PreferencesRepository(prefs);
     backupService = BackupService(db, prefsRepo);
@@ -406,5 +409,58 @@ void main() {
     await backupService.restoreBackup(preview);
     wallets = await walletRepo.watchWallets().first;
     expect(wallets.map((w) => w.name).toList(), ['BNI', 'DANA', 'BCA']);
+  });
+
+  test('category delete keeps transactions intact and blocks duplicate names',
+      () async {
+    final customCatId = await categoryRepo.createCategory(
+      name: 'Parkir',
+      type: CategoryTypes.expense,
+      iconCode: 'directions_car',
+      colorHex: 0xFF0284C7,
+    );
+
+    // Duplicate case-insensitive rejected
+    await expectLater(
+      categoryRepo.createCategory(
+        name: 'parkir ',
+        type: CategoryTypes.expense,
+        iconCode: 'directions_car',
+        colorHex: 0xFF0284C7,
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    await txRepo.addTransaction(
+      type: TransactionTypes.expense,
+      amount: 5000,
+      walletId: SeedIds.walletBni,
+      categoryId: customCatId,
+      note: 'Parkir motor',
+      occurredAt: DateTime.now(),
+    );
+    expect(await categoryRepo.countTransactionsForCategory(customCatId), 1);
+
+    await categoryRepo.deleteCategoryPermanently(customCatId);
+
+    // Transaction and balance remain intact, only categoryId becomes null.
+    final bni = await walletRepo.getWalletById(SeedIds.walletBni);
+    expect(bni!.currentBalance, -5000);
+    final recent = await txRepo.watchRecent(limit: 5).first;
+    expect(recent.length, 1);
+    expect(recent.first.categoryId, isNull);
+    expect(recent.first.note, 'Parkir motor');
+
+    // Duplicate wallet name rejected
+    await expectLater(
+      walletRepo.createWallet(
+        name: 'bni',
+        type: WalletTypes.bank,
+        initialBalance: 0,
+        colorHex: 0xFFEA580C,
+        iconCode: 'account_balance',
+      ),
+      throwsA(isA<StateError>()),
+    );
   });
 }

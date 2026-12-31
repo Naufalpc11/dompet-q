@@ -20,12 +20,14 @@ class HistoryScreen extends ConsumerStatefulWidget {
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   Timer? _searchDebounce;
 
   @override
   void dispose() {
     _searchDebounce?.cancel();
     _searchController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -44,6 +46,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<TabResetEvent>(tabResetProvider, (_, event) {
+      if (event.tabIndex == 1 && _scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
+    });
+
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -298,6 +306,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                               ),
                             )
                           : ListView.builder(
+                              controller: _scrollController,
                               padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
                               itemCount: groups.length,
                               itemBuilder: (context, index) {

@@ -77,6 +77,18 @@ class WalletRepository {
     return row == null ? null : _mapRow(row);
   }
 
+  Future<bool> existsByName({
+    required String name,
+    String? excludeId,
+  }) async {
+    final normalized = name.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    final rows = await _db.select(_db.wallets).get();
+    return rows.any(
+      (w) => w.id != excludeId && w.name.trim().toLowerCase() == normalized,
+    );
+  }
+
   Future<String> createWallet({
     required String name,
     required String type,
@@ -89,6 +101,9 @@ class WalletRepository {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       throw ArgumentError('Nama dompet tidak boleh kosong.');
+    }
+    if (await existsByName(name: trimmed)) {
+      throw StateError('Dompet "$trimmed" sudah ada.');
     }
 
     final id = _uuid.v4();
@@ -139,6 +154,9 @@ class WalletRepository {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
       throw ArgumentError('Nama dompet tidak boleh kosong.');
+    }
+    if (await existsByName(name: trimmed, excludeId: id)) {
+      throw StateError('Dompet "$trimmed" sudah ada.');
     }
 
     await _db.transaction(() async {

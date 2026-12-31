@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/providers.dart';
 import '../../features/transaction/views/transaction_sheet.dart';
 
-class AppScaffold extends StatelessWidget {
+class AppScaffold extends ConsumerWidget {
   const AppScaffold({
     super.key,
     required this.navigationShell,
@@ -11,7 +13,8 @@ class AppScaffold extends StatelessWidget {
 
   final StatefulNavigationShell navigationShell;
 
-  void _goBranch(int index) {
+  void _goBranch(WidgetRef ref, int index) {
+    ref.read(tabResetProvider.notifier).trigger(index);
     navigationShell.goBranch(
       index,
       initialLocation: index == navigationShell.currentIndex,
@@ -19,7 +22,7 @@ class AppScaffold extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Scaffold(
@@ -41,7 +44,7 @@ class AppScaffold extends StatelessWidget {
         ),
         child: NavigationBar(
           selectedIndex: navigationShell.currentIndex,
-          onDestinationSelected: _goBranch,
+          onDestinationSelected: (index) => _goBranch(ref, index),
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.dashboard_outlined),

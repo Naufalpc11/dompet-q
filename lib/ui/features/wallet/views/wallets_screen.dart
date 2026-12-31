@@ -587,45 +587,60 @@ Future<void> _showReconcileDialog(
   final controller = TextEditingController(
     text: CurrencyFormatter.formatPlain(wallet.currentBalance),
   );
+  String? errorText;
 
   final target = await showDialog<int>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text('Sesuaikan Saldo ${wallet.name}'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Saldo saat ini di aplikasi: ${CurrencyFormatter.format(wallet.currentBalance)}. Masukkan saldo asli di M-Banking agar otomatis dibuat transaksi penyesuaian.',
-            style: Theme.of(ctx).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            controller: controller,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(signed: true),
-            inputFormatters: [RupiahInputFormatter(allowNegative: true)],
-            decoration: const InputDecoration(
-              prefixText: 'Rp ',
-              labelText: 'Saldo Asli Saat Ini',
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        title: Text('Sesuaikan Saldo ${wallet.name}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Saldo saat ini di aplikasi: ${CurrencyFormatter.format(wallet.currentBalance)}. Masukkan saldo asli di M-Banking agar otomatis dibuat transaksi penyesuaian.',
+              style: Theme.of(ctx).textTheme.bodySmall,
             ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              keyboardType:
+                  const TextInputType.numberWithOptions(signed: true),
+              inputFormatters: [RupiahInputFormatter(allowNegative: true)],
+              onChanged: (_) {
+                if (errorText != null) {
+                  setDialogState(() => errorText = null);
+                }
+              },
+              decoration: InputDecoration(
+                prefixText: 'Rp ',
+                labelText: 'Saldo Asli Saat Ini',
+                errorText: errorText,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(110, 42)),
+            onPressed: () {
+              final raw = controller.text.trim();
+              if (raw.isEmpty || raw == '-') {
+                setDialogState(() => errorText = 'Masukkan angka saldo asli');
+                return;
+              }
+              Navigator.of(ctx).pop(CurrencyFormatter.parseSignedDigits(raw));
+            },
+            child: const Text('Sesuaikan'),
           ),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text('Batal'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(110, 42)),
-          onPressed: () => Navigator.of(ctx).pop(
-            CurrencyFormatter.parseSignedDigits(controller.text),
-          ),
-          child: const Text('Sesuaikan'),
-        ),
-      ],
     ),
   );
 
@@ -1043,6 +1058,7 @@ class _WalletFormSheetState extends ConsumerState<_WalletFormSheet> {
   late String _iconCode;
   late bool _isDefaultIncome;
   late bool _includeInTotal;
+  String? _nameError;
   bool _saving = false;
 
   bool get _isEditing => widget.editing != null;
@@ -1074,18 +1090,14 @@ class _WalletFormSheetState extends ConsumerState<_WalletFormSheet> {
   Future<void> _submit() async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          persist: false,
-          duration: Duration(seconds: 3),
-          content: Text('Nama dompet / bank wajib diisi'),
-          backgroundColor: AppPalette.expense,
-        ),
-      );
+      setState(() => _nameError = 'Nama dompet / bank wajib diisi');
       return;
     }
 
-    setState(() => _saving = true);
+    setState(() {
+      _nameError = null;
+      _saving = true;
+    });
     final initialBalance = CurrencyFormatter.parseSignedDigits(
       _initialBalanceController.text,
     );
@@ -1115,6 +1127,8 @@ class _WalletFormSheetState extends ConsumerState<_WalletFormSheet> {
         );
       }
       if (mounted) Navigator.of(context).pop();
+    } on StateError catch (e) {
+      if (mounted) setState(() => _nameError = e.message);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1140,10 +1154,16 @@ class _WalletFormSheetState extends ConsumerState<_WalletFormSheet> {
             const SizedBox(height: 16),
             TextField(
               controller: _nameController,
+              maxLength: 40,
               textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(
+              onChanged: (_) {
+                if (_nameError != null) setState(() => _nameError = null);
+              },
+              decoration: InputDecoration(
                 labelText: 'Nama Bank / Dompet',
                 hintText: 'mis. Mandiri, GoPay, Cash',
+                errorText: _nameError,
+                counterText: '',
               ),
             ),
             const SizedBox(height: 12),

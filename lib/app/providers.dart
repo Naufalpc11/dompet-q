@@ -240,3 +240,24 @@ final groupedHistoryProvider = Provider<AsyncValue<GroupedHistoryData>>((ref) {
     );
   });
 });
+
+/// Emits a monotonic tick whenever the user switches to (or re-taps) a
+/// bottom navigation tab so each screen cleanly resets to top/default position.
+class TabResetEvent {
+  const TabResetEvent({required this.tabIndex, required this.tick});
+  final int tabIndex;
+  final int tick;
+}
+
+class TabResetNotifier extends Notifier<TabResetEvent> {
+  @override
+  TabResetEvent build() => const TabResetEvent(tabIndex: 0, tick: 0);
+
+  void trigger(int tabIndex) {
+    state = TabResetEvent(tabIndex: tabIndex, tick: state.tick + 1);
+  }
+}
+
+final tabResetProvider = NotifierProvider<TabResetNotifier, TabResetEvent>(
+  TabResetNotifier.new,
+);
