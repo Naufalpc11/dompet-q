@@ -10,6 +10,8 @@ import '../../../../app/providers.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../data/models/app_models.dart';
+import '../../../../data/services/app_lock_service.dart';
+import '../../../core/widgets/app_lock_gate.dart';
 import '../../../core/widgets/budget_dialog.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -27,6 +29,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     setState(() => _isBusy = true);
     try {
       final file = await ref.read(backupServiceProvider).createJsonBackupFile();
+      ref.read(appLockServiceProvider).suppressNextBackgroundLock();
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'application/json')],
@@ -46,6 +49,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     setState(() => _isBusy = true);
     try {
       final file = await ref.read(backupServiceProvider).createCsvExportFile();
+      ref.read(appLockServiceProvider).suppressNextBackgroundLock();
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'text/csv')],
@@ -66,6 +70,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
     BackupPreview? preview;
     try {
+      ref.read(appLockServiceProvider).suppressNextBackgroundLock();
       final picked = await FilePicker.pickFile(
         dialogTitle: 'Pilih Backup DompetQ (.json)',
         type: FileType.custom,
@@ -141,10 +146,57 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _toggleAppLock(bool enable) async {
+    if (_isBusy) return;
+    final lockService = ref.read(appLockServiceProvider);
+    final prefsNotifier = ref.read(appPreferencesProvider.notifier);
+
+    if (enable) {
+      final isSecure = await lockService.isDeviceSecure();
+      if (!mounted) return;
+      if (!isSecure) {
+        await showSetupDeviceLockDialog(context, lockService);
+        return;
+      }
+      final result = await lockService.authenticate(
+        reason: 'Verifikasi untuk mengaktifkan kunci DompetQ',
+      );
+      if (!mounted) return;
+      if (result.isSuccess) {
+        await prefsNotifier.setAppLockEnabled(true);
+        _showSnack('Kunci aplikasi aktif');
+      } else if (result.status == AppAuthStatus.noCredentialsSet) {
+        await showSetupDeviceLockDialog(context, lockService);
+      } else if (result.message != null) {
+        _showSnack(result.message!, isError: true);
+      }
+    } else {
+      final isSecure = await lockService.isDeviceSecure();
+      if (!mounted) return;
+      if (!isSecure) {
+        await prefsNotifier.setAppLockEnabled(false);
+        _showSnack('Kunci aplikasi dinonaktifkan');
+        return;
+      }
+      final result = await lockService.authenticate(
+        reason: 'Verifikasi untuk menonaktifkan kunci DompetQ',
+      );
+      if (!mounted) return;
+      if (result.isSuccess) {
+        await prefsNotifier.setAppLockEnabled(false);
+        _showSnack('Kunci aplikasi dinonaktifkan');
+      } else if (result.message != null) {
+        _showSnack(result.message!, isError: true);
+      }
+    }
+  }
+
   void _showSnack(String message, {bool isError = false}) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
+        persist: false,
+        duration: const Duration(seconds: 3),
         content: Text(message),
         backgroundColor: isError ? AppPalette.expense : null,
       ),
@@ -163,6 +215,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     final hideBalance = ref.watch(
       appPreferencesProvider.select((p) => p.hideBalance),
+    );
+    final appLockEnabled = ref.watch(
+      appPreferencesProvider.select((p) => p.appLockEnabled),
     );
     final wallets = ref.watch(activeWalletsProvider).value ?? const [];
     final defaultIncomeWallet =
@@ -245,6 +300,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onTap: () => showDailyBudgetDialog(context, ref),
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              _sectionTitle(theme, 'Keamanan'),
+              Card(
+                child: SwitchListTile(
+                  secondary: _iconBox(
+                    colorScheme.primary,
+                    Icons.fingerprint_rounded,
+                  ),
+                  title: const Text(
+                    'Kunci Aplikasi',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    appLockEnabled
+                        ? 'Aktif (biometrik / kunci layar HP)'
+                        : 'Nonaktif',
+                  ),
+                  value: appLockEnabled,
+                  onChanged: _toggleAppLock,
                 ),
               ),
               const SizedBox(height: 18),

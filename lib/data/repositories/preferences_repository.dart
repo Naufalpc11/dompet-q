@@ -12,6 +12,9 @@ class PreferencesRepository {
   static const String _keyHideBalance = 'dompetq_hide_balance';
   static const String _keyLastExpenseWallet = 'dompetq_last_expense_wallet';
   static const String _keyThemeMode = 'dompetq_theme_mode';
+  static const String _keyAppLockEnabled = 'dompetq_app_lock_enabled';
+  static const String _keyAppLockPromptDismissed =
+      'dompetq_app_lock_prompt_dismissed';
 
   AppPreferencesState load() {
     final themeString = _prefs.getString(_keyThemeMode);
@@ -26,6 +29,9 @@ class PreferencesRepository {
       hideBalance: _prefs.getBool(_keyHideBalance) ?? false,
       lastExpenseWalletId: _prefs.getString(_keyLastExpenseWallet),
       themeMode: themeMode,
+      appLockEnabled: _prefs.getBool(_keyAppLockEnabled) ?? false,
+      appLockPromptDismissed:
+          _prefs.getBool(_keyAppLockPromptDismissed) ?? false,
     );
   }
 
@@ -49,5 +55,13 @@ class PreferencesRepository {
       ThemeMode.system => 'system',
     };
     await _prefs.setString(_keyThemeMode, value);
+  }
+
+  Future<void> setAppLockEnabled(bool value) async {
+    await _prefs.setBool(_keyAppLockEnabled, value);
+  }
+
+  Future<void> setAppLockPromptDismissed(bool value) async {
+    await _prefs.setBool(_keyAppLockPromptDismissed, value);
   }
 }

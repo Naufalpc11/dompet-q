@@ -11,6 +11,7 @@ import '../data/repositories/category_repository.dart';
 import '../data/repositories/preferences_repository.dart';
 import '../data/repositories/transaction_repository.dart';
 import '../data/repositories/wallet_repository.dart';
+import '../data/services/app_lock_service.dart';
 import '../data/services/backup_service.dart';
 
 /// Overridden in `main()` after `SharedPreferences.getInstance()`.
@@ -45,6 +46,10 @@ final backupServiceProvider = Provider<BackupService>((ref) {
     ref.watch(appDatabaseProvider),
     ref.watch(preferencesRepositoryProvider),
   );
+});
+
+final appLockServiceProvider = Provider<AppLockService>((ref) {
+  return AppLockService();
 });
 
 /// Tracks the current local calendar day so summaries stay accurate if the app
@@ -98,6 +103,26 @@ class AppPreferencesNotifier extends Notifier<AppPreferencesState> {
   Future<void> setThemeMode(ThemeMode mode) async {
     await ref.read(preferencesRepositoryProvider).setThemeMode(mode);
     state = state.copyWith(themeMode: mode);
+  }
+
+  Future<void> setAppLockEnabled(bool value) async {
+    await ref.read(preferencesRepositoryProvider).setAppLockEnabled(value);
+    state = state.copyWith(
+      appLockEnabled: value,
+      appLockPromptDismissed: value ? true : state.appLockPromptDismissed,
+    );
+    if (value) {
+      await ref
+          .read(preferencesRepositoryProvider)
+          .setAppLockPromptDismissed(true);
+    }
+  }
+
+  Future<void> setAppLockPromptDismissed(bool value) async {
+    await ref
+        .read(preferencesRepositoryProvider)
+        .setAppLockPromptDismissed(value);
+    state = state.copyWith(appLockPromptDismissed: value);
   }
 }
 
