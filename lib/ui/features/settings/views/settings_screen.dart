@@ -431,20 +431,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const SizedBox(height: 22),
               Center(
-                child: Column(
-                  children: [
-                    Text(
-                      'DompetQ v1.1.0',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '100% offline · Semua data tersimpan lokal di HP kamu',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
+                child: Text(
+                  'DompetQ v1.2.0',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],

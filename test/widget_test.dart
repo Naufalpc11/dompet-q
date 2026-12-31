@@ -22,6 +22,9 @@ class _FakeAppLockService extends AppLockService {
   Future<bool> openSecuritySettings() async => true;
 
   @override
+  Future<void> setPrivacyScreenEnabled(bool enabled) async {}
+
+  @override
   Future<AppAuthResult> authenticate({required String reason}) async {
     return AppAuthResult(
       status: authSucceeds
@@ -99,6 +102,15 @@ void main() {
       expect(find.text('Catat'), findsNothing);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
+
+      // Verify clean Settings footer version text
+      await tester.scrollUntilVisible(
+        find.text('DompetQ v1.2.0'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('DompetQ v1.2.0'), findsOneWidget);
+      expect(find.textContaining('100% offline'), findsNothing);
 
       // Open quick-input sheet from FAB
       await tester.tap(find.text('Catat'));

@@ -61,6 +61,7 @@ class AppLockGate extends ConsumerStatefulWidget {
 class _AppLockGateState extends ConsumerState<AppLockGate>
     with WidgetsBindingObserver {
   bool _isLocked = false;
+  bool _showPrivacyCover = false;
   bool _isAuthenticating = false;
   bool _deviceSecured = true;
   bool _startupHandled = false;
@@ -90,13 +91,23 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     final lockService = ref.read(appLockServiceProvider);
     final lockEnabled = ref.read(appPreferencesProvider).appLockEnabled;
 
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden) {
+      // Mask sensitive balances immediately when opening App Switcher / Recents.
+      if (lockEnabled && !_isAuthenticating && !_showPrivacyCover && mounted) {
+        setState(() => _showPrivacyCover = true);
+      }
+      return;
+    }
+
     if (state == AppLifecycleState.paused) {
       if (lockEnabled &&
           !_isAuthenticating &&
           !lockService.consumeSuppressNextBackgroundLock()) {
-        if (!_isLocked && mounted) {
+        if ((!_isLocked || !_showPrivacyCover) && mounted) {
           setState(() {
             _isLocked = true;
+            _showPrivacyCover = true;
             _statusMessage = null;
           });
         }
@@ -105,6 +116,9 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     }
 
     if (state == AppLifecycleState.resumed) {
+      if (_showPrivacyCover && mounted) {
+        setState(() => _showPrivacyCover = false);
+      }
       if (_isLocked && !_isAuthenticating) {
         _checkAndPromptUnlock();
       }
@@ -117,6 +131,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
 
     final prefs = ref.read(appPreferencesProvider);
     final lockService = ref.read(appLockServiceProvider);
+    await lockService.setPrivacyScreenEnabled(prefs.appLockEnabled);
     final isSecure = await lockService.isDeviceSecure();
     if (!mounted) return;
 
@@ -256,6 +271,14 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
 
   @override
   Widget build(BuildContext context) {
+    // Keep native Android Recents shield synced whenever the toggle changes.
+    ref.listen<bool>(
+      appPreferencesProvider.select((p) => p.appLockEnabled),
+      (_, enabled) {
+        ref.read(appLockServiceProvider).setPrivacyScreenEnabled(enabled);
+      },
+    );
+
     return Stack(
       children: [
         widget.child,
@@ -273,7 +296,61 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
               onDisableLock: _disableLockWithoutAuth,
             ),
           ),
+        if (_showPrivacyCover)
+          const Positioned.fill(child: _PrivacyCover()),
       ],
+    );
+  }
+}
+
+/// Branded full-screen shield shown in App Switcher / Recents (like banking apps)
+/// so balances and history are never leaked while switching apps.
+class _PrivacyCover extends StatelessWidget {
+  const _PrivacyCover();
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: AppPalette.primary,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Image.asset(
+                'assets/icon/dompetq_icon.png',
+                width: 92,
+                height: 92,
+                errorBuilder: (_, _, _) => Container(
+                  width: 92,
+                  height: 92,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(22),
+                  ),
+                  child: const Icon(
+                    Icons.account_balance_wallet_rounded,
+                    color: Colors.white,
+                    size: 46,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text(
+              'DompetQ',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 28,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+                decoration: TextDecoration.none,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

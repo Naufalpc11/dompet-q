@@ -82,6 +82,20 @@ class AppLockService {
     }
   }
 
+  /// Enables or disables the native Android app-switcher privacy shield
+  /// (shows only the DompetQ logo and name in Recents).
+  Future<void> setPrivacyScreenEnabled(bool enabled) async {
+    if (!Platform.isAndroid) return;
+    try {
+      await _securityChannel.invokeMethod<void>(
+        'setPrivacyScreenEnabled',
+        {'enabled': enabled},
+      );
+    } catch (_) {
+      // Ignore on unsupported platforms or test runners.
+    }
+  }
+
   /// Prompts the user using biometric (fingerprint/face) OR device screen lock
   /// (PIN/pattern/password).
   Future<AppAuthResult> authenticate({
